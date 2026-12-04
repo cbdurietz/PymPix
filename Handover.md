@@ -1,0 +1,132 @@
+# Image Optimization Service — Handover
+
+Dec 4, 2026 · @CB Du Rietz
+
+## Purpose and scope
+
+PymPix is a self-hosted image service on Azure, written in C# with NetVips, that serves resized, cropped and compressed images to our website. It takes a source image (usually JPEG or PNG) plus options, and returns the smallest file that still looks right, in the best format the visitor's browser accepts.
+
+**This is a private pre-study.** The goal is to learn the internals (encoders, quality search, perceptual metrics, edge cases, hardening) before building a separate corporate image-compression service. The value is in measurements and written findings that carry over, so experiments and benchmarks come before production polish. Findings go in `FINDINGS.md`.
+
+In scope: resize and crop, format conversion (AVIF, WebP, JPEG, PNG), per-image quality selection, metadata stripping, caching and CDN delivery. Out of scope for now: image editing, watermarking and video.
+
+## The hard problems
+
+The hardest part is choosing encoder quality per image. A fixed setting such as "q80" is wasteful on flat graphics and causes banding on photos with smooth gradients. Encoding to a target perceptual score is what gets small files without visible loss.
+
+| Problem | What goes wrong if ignored | Approach |
+| --- | --- | --- |
+| Per-image quality | Files too large, or visible artifacts | Binary-search the quality setting against a SSIMULACRA2 score threshold |
+| Color management | Washed-out or oversaturated colors (Display P3, Adobe RGB sources) | Convert to sRGB using the embedded ICC profile, then strip it |
+| EXIF orientation | Phone photos appear sideways; crop coordinates are off | Auto-rotate before any resize or crop, then strip metadata |
+| Resampling | Soft, muddy or darkened detail | Resize in linear light with a good filter (Lanczos), add light sharpening |
+| Chroma subsampling | Smeared red edges and colored text in lossy WebP | Use sharp YUV, or lossless mode for graphics |
+| Untrusted input | Decompression bombs, decoder exploits, memory spikes | Cap file size and pixel count before decoding; run in containers |
+
+## Processing pipeline
+
+Every request runs the same six steps, in this order:
+
+1. **Intake and limits.** Accept an upload or URL plus options (size, crop mode, format, lossy or lossless). Reject inputs over the file-size cap and canvases over the pixel cap before decoding.
+2. **Normalize.** Apply EXIF rotation, convert to sRGB from the embedded ICC profile, and strip metadata.
+3. **Resize and crop.** Support these strategies: exact, fit (contain), fill (cover plus crop) and auto. Use libvips' attention-based smart crop instead of center crop. Resize in linear light, then sharpen lightly.
+4. **Encode.** libwebp with sharp YUV for WebP, mozjpeg for JPEG, libavif for AVIF, pngquant then oxipng for PNG, gifsicle for GIF.
+5. **Quality search.** Binary-search quality across roughly q40–90 in 4–5 encodes. Score each result against the resized source with SSIMULACRA2 and keep the smallest file above the threshold.
+6. **Guardrails and caching.** If the output is larger than the input, return the original. Store the result under a hash of input bytes plus options.
+
+The quality search multiplies encode cost by about 4–5, so it belongs off the request path for batch work.
+
+## Stack decision
+
+We stay in C#, using NetVips (`NetVips` plus `NetVips.Native` from NuGet). The heavy work runs inside native libraries (libvips, libwebp, mozjpeg), so the host language barely affects throughput. NetVips gives us orientation, ICC conversion, smart crop and all major encoders behind one API.
+
+| Option | Verdict | Reason |
+| --- | --- | --- |
+| C# + NetVips | Chosen | Team's language; near-native speed via libvips |
+| Rust | Possible later, for parts | Memory-safe decoders, in-process quality loop, single binary; more assembly work |
+| Go + libvips | Not needed | Proven (imgproxy), but no gain over NetVips for us |
+| Node + sharp | Not needed | Fastest to prototype, but outside our stack |
+| ImageSharp | Avoid | Pure managed and slower; Six Labors split license needs a paid license for larger commercial users |
+| System.Drawing | Avoid | Not supported on Linux |
+
+Helper binaries without .NET equivalents (ssimulacra2, oxipng, pngquant) ship in the container and run as subprocesses. If profiling shows subprocess overhead matters, a small Rust library exposing `encode_with_target_quality()` can be called via P/Invoke.
+
+## Azure architecture
+
+The service runs as a Linux container on Azure Container Apps, behind Azure Front Door, with Blob Storage as both source store and cache.
+
+&#91;embedded content: Azure architecture · 6 components\]
+
+Only cache misses reach the image API; slow work such as AVIF variants goes through a queue to separately scaled workers.
+
+- **Hosting:** Container Apps scales to zero and autoscales on HTTP load or queue length (KEDA). AKS works if we already run a cluster; Azure Functions is fussier with native dependencies and cold starts.
+- **Cache key:** A hash of input bytes plus options, which doubles as the Blob path for outputs.
+- **Sizing:** Give containers generous memory relative to CPU and cap input pixel count. One huge image is a likelier failure than CPU saturation.
+
+## Output format policy
+
+When no format is requested, the service picks one from the browser's `Accept` header: AVIF first, then WebP, then JPEG (or PNG for images with transparency). An explicit format parameter always wins.
+
+- **Caching:** The same URL returns different bytes per browser. Normalize the negotiated format into the cache key (for example `photo-800.avif`) rather than relying on `Vary: Accept`, and test how Front Door handles it.
+- **AVIF cost:** AVIF encodes much slower than WebP. Generate AVIF variants in the background and serve WebP until they are ready.
+- **Off-site images:** Social previews (`og:image`) and email images stay JPEG or PNG, because some crawlers and mail clients handle WebP and AVIF poorly. Templates set this explicitly.
+- **Downloads:** Consider serving the original format on download links.
+
+## Local development setup
+
+Everything runs on one machine with Docker; only storage needs an Azure emulator.
+
+| Component | Purpose | Notes |
+| --- | --- | --- |
+| .NET 10 SDK | ASP.NET Core minimal API | Current LTS |
+| NetVips + NetVips.Native | Image processing | Bundles prebuilt libvips for Windows, macOS, Linux |
+| Docker Desktop or Podman | Run the service as in production | Debian-based .NET image so native libs load |
+| ssimulacra2 | Perceptual scoring | `cargo install ssimulacra2_rs`, or build from libjxl tools |
+| oxipng, pngquant | PNG optimization | Release binaries, Homebrew/apt, or `cargo install oxipng` |
+| Azurite | Blob and Queue storage emulator | Runs in Docker; standard Azure SDK clients |
+| Azure Service Bus emulator | Queue emulator | Only if we choose Service Bus over Storage Queues |
+| Azure Storage Explorer | Browse emulated storage | Optional |
+| docker-compose | Wire API, Azurite and queue emulator together | Mimics the Container Apps setup |
+
+**Test image set.** This matters more than the tooling. Include:
+
+- phone photos with EXIF rotation
+- Display P3 and Adobe RGB images
+- a CMYK JPEG
+- PNGs with transparency
+- an animated GIF
+- flat graphics and screenshots
+- one very large image, to test the pixel cap
+- a few corrupt files
+
+As a baseline, run the same set through plain `cwebp`, `mozjpeg` and `avifenc` at fixed quality settings. PymPix should produce smaller files at the same SSIMULACRA2 score. Compare file sizes and scores to tune the quality threshold.
+
+## Next steps
+
+The steps are ordered by what carries over to the corporate service. Each step ends with an entry in `FINDINGS.md`.
+
+1. **Processing core and benchmark tool.** A .NET library plus a console tool, no API yet. It runs the test set through NetVips and the external tools and records file size, encode time and quality scores against the fixed-quality baseline.
+   - Question to answer: are NetVips' built-in encoders (mozjpeg, libwebp) good enough, or are the external tools needed?
+2. **Quality search.** Binary search against SSIMULACRA2 versus fixed quality: file size, encodes per image, time.
+   - Question to answer: score with SSIMULACRA2 and SSIM/DSSIM side by side. Do they agree on which file is good enough?
+3. **Edge cases.** EXIF rotation, Display P3, Adobe RGB and CMYK sources, transparency, animated GIF, decompression bombs, corrupt files.
+   - Question to answer: what are realistic size, pixel and memory limits? Measure peak memory per encode here.
+4. **Thin minimal API in Docker.** Subprocess overhead of the external tools and how the native libraries behave in a Linux container.
+5. **Azure, Front Door and caching** (optional). Least transferable part; covers the URL contract, format negotiation and cache keys.
+
+- [ ] Step 1: processing core, benchmark tool, test set and baseline
+- [ ] Step 2: quality search and metric comparison
+- [ ] Step 3: edge cases and limits
+- [ ] Step 4: minimal API in Docker
+- [ ] Step 5 (optional): Container Apps behind Front Door, verify cache-key behavior
+
+**URL and options contract.** PymPix has its own URL-based contract, suited to a CDN-cached image server, for example `/img/{path}?w=800&h=600&fit=cover&fmt=auto`. The exact parameter names are still to be defined.
+
+## Decisions
+
+| Question | Decision | Reason |
+| --- | --- | --- |
+| Storage Queues or Service Bus for batch jobs? | Azure Storage Queues | Cheaper, emulated by Azurite, KEDA scales workers on queue length; Service Bus adds nothing at this scale |
+| AVIF in the first version? | No. Ship WebP and JPEG first; add AVIF once background generation exists | AVIF encoding is slow and needs the background path |
+| Animated GIF and WebP at launch? | Pass through, optimized with gifsicle and the WebP tools; no resizing in v1 | Keeps v1 small while still handling these files |
+| Owner and fallback if the service is down | Owned by CB Du Rietz; on outage, serve the original from Blob | Visitors always get an image |

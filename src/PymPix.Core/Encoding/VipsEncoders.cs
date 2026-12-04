@@ -1,0 +1,111 @@
+using NetVips;
+
+namespace PymPix.Core.Encoding;
+
+/// <summary>
+/// Encoders built into libvips (via NetVips.Native). Each one probes itself once,
+/// because the bundled libvips may lack a codec (e.g. AV1 encoding).
+/// </summary>
+public abstract class VipsEncoder : IImageEncoder
+{
+    private readonly Lazy<string?> _unavailable;
+
+    protected VipsEncoder()
+    {
+        _unavailable = new Lazy<string?>(Probe);
+    }
+
+    public abstract string Name { get; }
+
+    public abstract OutputFormat Format { get; }
+
+    public string? UnavailableReason => _unavailable.Value;
+
+    public byte[] Encode(Image image, int quality) => EncodeCore(image, quality);
+
+    protected abstract byte[] EncodeCore(Image image, int quality);
+
+    private string? Probe()
+    {
+        try
+        {
+            using var probe = Image.Black(16, 16, bands: 3);
+            EncodeCore(probe, 75);
+            return null;
+        }
+        catch (VipsException ex)
+        {
+            return $"libvips: {ex.Message.Split('\n')[0]}";
+        }
+    }
+
+    protected static Image WithoutAlpha(Image image) =>
+        image.HasAlpha() ? image.Flatten(background: [255, 255, 255]) : image;
+}
+
+/// <summary>JPEG via libvips' libjpeg, which is mozjpeg in NetVips.Native: trellis, optimized scans, quant table 3.</summary>
+public sealed class VipsJpegEncoder : VipsEncoder
+{
+    public override string Name => "vips-jpeg";
+
+    public override OutputFormat Format => OutputFormat.Jpeg;
+
+    protected override byte[] EncodeCore(Image image, int quality) =>
+        WithoutAlpha(image).JpegsaveBuffer(
+            q: quality,
+            optimizeCoding: true,
+            interlace: true,
+            trellisQuant: true,
+            overshootDeringing: true,
+            optimizeScans: true,
+            quantTable: 3,
+            subsampleMode: Enums.ForeignSubsample.On,
+            keep: Enums.ForeignKeep.None);
+}
+
+/// <summary>Lossy WebP via libwebp, effort 6, sharp YUV (smart_subsample).</summary>
+public sealed class VipsWebpEncoder : VipsEncoder
+{
+    public override string Name => "vips-webp";
+
+    public override OutputFormat Format => OutputFormat.WebP;
+
+    protected override byte[] EncodeCore(Image image, int quality) =>
+        image.WebpsaveBuffer(
+            q: quality,
+            effort: 6,
+            smartSubsample: true,
+            keep: Enums.ForeignKeep.None);
+}
+
+/// <summary>AVIF via libheif + AV1 encoder, effort 4 (aom speed 5), 4:2:0.</summary>
+public sealed class VipsAvifEncoder : VipsEncoder
+{
+    public override string Name => "vips-avif";
+
+    public override OutputFormat Format => OutputFormat.Avif;
+
+    protected override byte[] EncodeCore(Image image, int quality) =>
+        image.HeifsaveBuffer(
+            q: quality,
+            compression: Enums.ForeignHeifCompression.Av1,
+            effort: 4,
+            subsampleMode: Enums.ForeignSubsample.On,
+            keep: Enums.ForeignKeep.None);
+}
+
+/// <summary>Palette PNG via libvips' built-in quantizer (libimagequant or quantizr), max zlib compression.</summary>
+public sealed class VipsPngPaletteEncoder : VipsEncoder
+{
+    public override string Name => "vips-png8";
+
+    public override OutputFormat Format => OutputFormat.Png;
+
+    protected override byte[] EncodeCore(Image image, int quality) =>
+        image.PngsaveBuffer(
+            compression: 9,
+            palette: true,
+            q: quality,
+            effort: 10,
+            keep: Enums.ForeignKeep.None);
+}

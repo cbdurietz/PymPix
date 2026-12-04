@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Test images and benchmark output stay local
+images/
+bench-out*/

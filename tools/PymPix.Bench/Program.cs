@@ -1,0 +1,199 @@
+using System.Diagnostics;
+using NetVips;
+using PymPix.Bench;
+using PymPix.Core;
+using PymPix.Core.Encoding;
+using PymPix.Core.Metrics;
+
+var options = BenchOptions.Parse(args, out var parseError);
+if (options is null)
+{
+    if (parseError is not null)
+    {
+        Console.Error.WriteLine(parseError);
+    }
+
+    Console.WriteLine(BenchOptions.Usage);
+    return parseError is null ? 0 : 2;
+}
+
+if (options.SummarizeCsv is { } csvIn)
+{
+    var loadedRows = File.ReadLines(csvIn).Skip(1).Where(l => l.Length > 0).Select(BenchRow.FromCsv).ToList();
+    var names = loadedRows.Select(r => r.Encoder).ToHashSet();
+    var usedEncoders = EncoderCatalog.All().Where(e => names.Contains(e.Name)).ToList();
+    var hasS2 = loadedRows.Any(r => r.Ssimulacra2 is not null);
+    var outDir = options.OutDir == "bench-out" ? Path.GetDirectoryName(Path.GetFullPath(csvIn))! : options.OutDir;
+    var path = Path.Combine(outDir, "summary.md");
+    await File.WriteAllTextAsync(path, Summary.Build(loadedRows, hasS2, options.Targets ?? (hasS2 ? [60, 70, 80] : [0.95, 0.97, 0.99]), usedEncoders));
+    Console.WriteLine(path);
+    return 0;
+}
+
+// No operation cache: every encode should do the full work, so timings are honest.
+Cache.Max = 0;
+
+string[] extensions = [".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".gif", ".avif", ".heic"];
+var sources = Directory.EnumerateFiles(options.ImagesDir, "*", SearchOption.AllDirectories)
+    .Where(f => extensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+    .Order()
+    .ToList();
+
+if (sources.Count == 0)
+{
+    Console.Error.WriteLine($"No images found in {options.ImagesDir}");
+    return 1;
+}
+
+var encoders = new List<IImageEncoder>();
+Console.WriteLine($"libvips {NetVips.NetVips.Version(0)}.{NetVips.NetVips.Version(1)}.{NetVips.NetVips.Version(2)}");
+foreach (var encoder in EncoderCatalog.All())
+{
+    if (options.Encoders is not null && !options.Encoders.Contains(encoder.Name))
+    {
+        continue;
+    }
+
+    if (encoder.UnavailableReason is { } reason)
+    {
+        Console.WriteLine($"  skip {encoder.Name,-16} {reason}");
+        continue;
+    }
+
+    Console.WriteLine($"  use  {encoder.Name}");
+    encoders.Add(encoder);
+}
+
+var ssimulacra2 = options.NoSsimulacra2 ? null : Ssimulacra2.TryCreate();
+Console.WriteLine(ssimulacra2 is null
+    ? "  SSIMULACRA2 scorer not found; summary uses SSIM"
+    : $"  score with {ssimulacra2.ToolName} + SSIM");
+
+Directory.CreateDirectory(options.OutDir);
+var scratch = Path.Combine(Path.GetTempPath(), "pympix-bench", Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(scratch);
+
+var csvPath = Path.Combine(options.OutDir, "results.csv");
+var rows = new List<BenchRow>();
+var total = Stopwatch.StartNew();
+
+await using (var csv = new StreamWriter(csvPath))
+{
+    await csv.WriteLineAsync(BenchRow.CsvHeader);
+
+    for (var si = 0; si < sources.Count; si++)
+    {
+        var source = sources[si];
+        var name = Path.GetRelativePath(options.ImagesDir, source).Replace('\\', '/');
+        Console.WriteLine($"[{si + 1}/{sources.Count}] {name}");
+
+        Image reference;
+        try
+        {
+            using var loaded = Image.NewFromFile(source);
+            var normalized = ImageNormalizer.Normalize(loaded);
+            if (options.Width is { } w)
+            {
+                normalized = ImageNormalizer.ResizeToWidth(normalized, w);
+            }
+
+            reference = normalized.CopyMemory();
+        }
+        catch (VipsException ex)
+        {
+            Console.WriteLine($"  load failed: {ex.Message.Split('\n')[0]}");
+            continue;
+        }
+
+        using var referenceMetric = ImageNormalizer.ForMetric(reference).CopyMemory();
+        var referencePng = Path.Combine(scratch, "ref.png");
+        if (ssimulacra2 is not null)
+        {
+            referenceMetric.Pngsave(referencePng, compression: 1);
+        }
+
+        foreach (var encoder in encoders)
+        {
+            foreach (var quality in options.Qualities)
+            {
+                var row = RunOne(encoder, quality, reference, referenceMetric, referencePng, name);
+                rows.Add(row);
+                await csv.WriteLineAsync(row.ToCsv());
+            }
+
+            await csv.FlushAsync();
+        }
+
+        reference.Dispose();
+    }
+}
+
+Directory.Delete(scratch, recursive: true);
+
+var useSsimulacra2 = ssimulacra2 is not null && rows.Any(r => r.Ssimulacra2 is not null);
+var targets = options.Targets ?? (useSsimulacra2 ? [60, 70, 80] : [0.95, 0.97, 0.99]);
+var summaryPath = Path.Combine(options.OutDir, "summary.md");
+await File.WriteAllTextAsync(summaryPath, Summary.Build(rows, useSsimulacra2, targets, encoders));
+
+Console.WriteLine($"Done in {total.Elapsed:hh\\:mm\\:ss}. {rows.Count} encodes.");
+Console.WriteLine($"  {csvPath}");
+Console.WriteLine($"  {summaryPath}");
+return 0;
+
+BenchRow RunOne(IImageEncoder encoder, int quality, Image reference, Image referenceMetric, string referencePng, string name)
+{
+    var format = encoder.Format.ToString().ToLowerInvariant();
+    byte[] bytes;
+    var sw = Stopwatch.StartNew();
+    try
+    {
+        bytes = encoder.Encode(reference, quality);
+    }
+    catch (Exception ex) when (ex is VipsException or InvalidOperationException or TimeoutException)
+    {
+        return new BenchRow(name, reference.Width, reference.Height, encoder.Name, format, quality, 0, sw.Elapsed.TotalMilliseconds,
+            null, null, ex.Message.Split('\n')[0]);
+    }
+
+    var encodeMs = sw.Elapsed.TotalMilliseconds;
+
+    if (options.KeepOutputs)
+    {
+        var dir = Path.Combine(options.OutDir, "files", encoder.Name);
+        Directory.CreateDirectory(dir);
+        var safe = name.Replace('/', '_');
+        File.WriteAllBytes(Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(safe)}.q{quality}.{Extension(encoder.Format)}"), bytes);
+    }
+
+    double? ssim = null;
+    double? s2 = null;
+    string? error = null;
+    try
+    {
+        using var decoded = Image.NewFromBuffer(bytes);
+        using var decodedMetric = ImageNormalizer.ForMetric(decoded).CopyMemory();
+        ssim = Ssim.Compute(referenceMetric, decodedMetric);
+
+        if (ssimulacra2 is not null)
+        {
+            var distortedPng = Path.Combine(scratch, "dist.png");
+            decodedMetric.Pngsave(distortedPng, compression: 1);
+            s2 = ssimulacra2.Score(referencePng, distortedPng);
+        }
+    }
+    catch (Exception ex) when (ex is VipsException or InvalidOperationException or FormatException or ArgumentException or TimeoutException)
+    {
+        error = "scoring: " + ex.Message.Split('\n')[0];
+    }
+
+    return new BenchRow(name, reference.Width, reference.Height, encoder.Name, format, quality, bytes.LongLength, encodeMs, ssim, s2, error);
+}
+
+static string Extension(OutputFormat format) => format switch
+{
+    OutputFormat.Jpeg => "jpg",
+    OutputFormat.WebP => "webp",
+    OutputFormat.Avif => "avif",
+    OutputFormat.Png => "png",
+    _ => "bin",
+};

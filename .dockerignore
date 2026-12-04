@@ -1,0 +1,6 @@
+**/bin/
+**/obj/
+.vs/
+images/
+bench-out*/
+*.log

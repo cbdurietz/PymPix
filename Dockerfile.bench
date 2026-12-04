@@ -1,0 +1,46 @@
+# Benchmark image: the bench tool plus every external encoder and scorer.
+#   docker build -f Dockerfile.bench -t pympix-bench .
+#   docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-linux:/out" pympix-bench --images /images/kodak --out /out
+#
+# Tools are built in a stage on the same base as the final image, so glibc matches.
+
+ARG DOTNET_TAG=10.0
+
+# ---- external tools ---------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_TAG} AS tools
+ARG MOZJPEG_VERSION=4.1.5
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake nasm curl ca-certificates pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# mozjpeg (not packaged by Debian/Ubuntu): static cjpeg, PPM input only.
+RUN curl -fsSL "https://github.com/mozilla/mozjpeg/archive/refs/tags/v${MOZJPEG_VERSION}.tar.gz" | tar xz -C /tmp \
+    && cmake -S /tmp/mozjpeg-${MOZJPEG_VERSION} -B /tmp/mozjpeg-build \
+        -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=FALSE -DPNG_SUPPORTED=FALSE -DWITH_TURBOJPEG=FALSE \
+    && cmake --build /tmp/mozjpeg-build --target cjpeg-static -j"$(nproc)" \
+    && install -D /tmp/mozjpeg-build/cjpeg-static /opt/tools/cjpeg
+
+# oxipng and the SSIMULACRA2 scorer via cargo.
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal \
+    && /root/.cargo/bin/cargo install --locked oxipng \
+    && /root/.cargo/bin/cargo install --locked ssimulacra2_rs --no-default-features \
+    && install /root/.cargo/bin/oxipng /root/.cargo/bin/ssimulacra2_rs /opt/tools/
+
+# ---- bench build ------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_TAG} AS build
+WORKDIR /src
+COPY Directory.Build.props global.json ./
+COPY src/ src/
+COPY tools/ tools/
+RUN dotnet publish tools/PymPix.Bench -c Release -o /app
+
+# ---- runtime ----------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG}
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        webp libavif-bin pngquant gifsicle \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=tools /opt/tools/ /usr/local/bin/
+COPY --from=build /app /app
+RUN useradd --create-home bench
+USER bench
+ENTRYPOINT ["dotnet", "/app/PymPix.Bench.dll"]
