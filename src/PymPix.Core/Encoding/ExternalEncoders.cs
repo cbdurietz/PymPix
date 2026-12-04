@@ -75,14 +75,31 @@ public sealed class MozjpegEncoder() : ExternalEncoder("cjpeg")
     protected override string EncodeInDirectory(Image image, int quality, string dir)
     {
         var input = Path.Combine(dir, "in.ppm");
-        var flat = image.HasAlpha() ? image.Flatten(background: [255, 255, 255]) : image;
-        flat.Ppmsave(input);
+        WritePpm(image, input);
 
         var output = Path.Combine(dir, "out.jpg");
         ProcessRunner.RunChecked(Tool("cjpeg"),
             ["-quality", quality.ToString(), "-optimize", "-progressive", "-outfile", output, input],
             Timeout);
         return output;
+    }
+
+    /// <summary>
+    /// Binary PPM (P6) written by hand: the Linux NetVips.Native build has no ppmsave,
+    /// and this cjpeg is built without PNG input.
+    /// </summary>
+    private static void WritePpm(Image image, string path)
+    {
+        var rgb = image.HasAlpha() ? image.Flatten(background: [255, 255, 255]) : image;
+        if (rgb.Bands != 3)
+        {
+            rgb = rgb.Colourspace(Enums.Interpretation.Srgb);
+        }
+
+        var pixels = rgb.Cast(Enums.BandFormat.Uchar).WriteToMemory<byte>();
+        using var file = File.Create(path);
+        file.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{rgb.Width} {rgb.Height}\n255\n"));
+        file.Write(pixels);
     }
 }
 
