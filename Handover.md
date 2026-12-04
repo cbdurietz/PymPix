@@ -109,7 +109,7 @@ The steps are ordered by what carries over to the corporate service. Each step e
    - Question to answer: are NetVips' built-in encoders (mozjpeg, libwebp) good enough, or are the external tools needed?
 2. **Quality search.** Binary search against SSIMULACRA2 versus fixed quality: file size, encodes per image, time.
    - Question to answer: score with SSIMULACRA2 and SSIM/DSSIM side by side. Do they agree on which file is good enough?
-3. **Edge cases.** EXIF rotation, Display P3, Adobe RGB and CMYK sources, transparency, animated GIF, decompression bombs, corrupt files.
+3. **Edge cases.** EXIF rotation, Display P3, Adobe RGB and CMYK sources, transparency, animated GIF, decompression bombs, corrupt files, rejecting camera RAW. Test material: `images/conformance` (decoder suite), `images/raw`, `images/large` (67 MP).
    - Question to answer: what are realistic size, pixel and memory limits? Measure peak memory per encode here.
 4. **Thin minimal API in Docker.** Subprocess overhead of the external tools and how the native libraries behave in a Linux container.
 5. **Azure, Front Door and caching** (optional). Least transferable part; covers the URL contract, format negotiation and cache keys.
@@ -129,4 +129,5 @@ The steps are ordered by what carries over to the corporate service. Each step e
 | Storage Queues or Service Bus for batch jobs? | Azure Storage Queues | Cheaper, emulated by Azurite, KEDA scales workers on queue length; Service Bus adds nothing at this scale |
 | AVIF in the first version? | No. Ship WebP and JPEG first; add AVIF once background generation exists | AVIF encoding is slow and needs the background path |
 | Animated GIF and WebP at launch? | Pass through, optimized with gifsicle and the WebP tools; no resizing in v1 | Keeps v1 small while still handling these files |
+| Camera RAW (NEF, CR2, etc.)? | Not supported: detect and reject with an explicit "unsupported format" error | libvips has no RAW decoder, but its TIFF loader silently accepts TIFF-based RAW and returns an embedded thumbnail or preview (a NEF came back as 160×120). Proper RAW needs LibRaw and subjective colour rendering; it's an editing format, not a web format |
 | Owner and fallback if the service is down | Owned by CB Du Rietz; on outage, serve the original from Blob | Visitors always get an image |
