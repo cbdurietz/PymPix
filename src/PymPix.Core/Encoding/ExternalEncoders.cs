@@ -35,6 +35,8 @@ public abstract class ExternalEncoder : IImageEncoder
         }
     }
 
+    public virtual bool IsLossless => false;
+
     protected string Tool(string name) =>
         _tools.Value[name] ?? throw new InvalidOperationException($"{name} not found");
 
@@ -134,6 +136,26 @@ public sealed class AvifencEncoder() : ExternalEncoder("avifenc")
         var output = Path.Combine(dir, "out.avif");
         ProcessRunner.RunChecked(Tool("avifenc"),
             ["-q", quality.ToString(), "-s", "5", "-y", "420", "-j", "all", "--ignore-exif", "--ignore-xmp", input, output],
+            Timeout);
+        return output;
+    }
+}
+
+/// <summary>oxipng -o 4 on a lossless PNG: lossless, picks bit depth, palette and filters itself.</summary>
+public sealed class OxipngEncoder() : ExternalEncoder("oxipng")
+{
+    public override string Name => "oxipng";
+
+    public override OutputFormat Format => OutputFormat.Png;
+
+    public override bool IsLossless => true;
+
+    protected override string EncodeInDirectory(Image image, int quality, string dir)
+    {
+        var input = WritePngInput(image, dir);
+        var output = Path.Combine(dir, "out.png");
+        ProcessRunner.RunChecked(Tool("oxipng"),
+            ["-o", "4", "--strip", "safe", "--quiet", "--out", output, input],
             Timeout);
         return output;
     }

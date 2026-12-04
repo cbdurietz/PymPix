@@ -2,7 +2,47 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
-## Step 1: built-in versus external encoders
+## Step 1 (continued): phone photos, graphics and recompressed product images
+
+Same setup as below. Raw data: `bench-out-phone/`, `bench-out-graphics/`, `bench-out-product/`. The graphics and product sets are only 3 images each, so read them as examples, not statistics.
+
+**Phone photos** (8 of your own, 5–16 MP, 4 rotated by EXIF, downscaled to 1600 px wide = about 1.9 MP):
+
+| | Ratio @ SSIMULACRA2 70 | Ratio @ 80 |
+| --- | ---: | ---: |
+| WebP vs JPEG | 0.80 | 0.91 |
+| AVIF vs JPEG | 0.51 | 0.64 |
+
+- WebP and AVIF gain much more here than on Kodak, where WebP was level with JPEG and AVIF about 20% smaller. A likely reason: phone photos are noise-reduced and get smoother when downscaled, while the Kodak scans are grainy. **The best format depends on the content.** That favours trying candidates per image over one fixed format and quality.
+- Built-in versus external tools: same picture as on Kodak.
+- Encode time at about 1.9 MP: JPEG about 70 ms, WebP about 275 ms, AVIF about 500 ms. A 4–5-step AVIF quality search is about 2–2.5 s per image.
+
+**Graphics** (your 3 PNGs): smallest file reaching SSIMULACRA2 80, per image.
+
+| Image | JPEG (best) | WebP lossy | AVIF (best) | Palette PNG (best) | Lossless WebP | oxipng | Lossless PNG (libvips) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Flat illustration, 605×447 | 25,152 | 10,908 | **7,368** | 12,387 | 17,172 | 24,455 | 36,890 |
+| Flat graphic, 300×125 | 4,114 | 2,076 | 1,422 | **1,107** | 1,624 | 2,025 | 4,009 |
+| Photographic content, 1500×1000 | 219,603 | 194,704 | **167,548** | never reaches 80 | 924,626 | 1,277,624 | 1,373,940 |
+
+All sizes are in bytes.
+
+- **JPEG is the wrong format for flat graphics:** 2–4× larger than the best option.
+- **Small flat graphics favour palette PNG,** and there pngquant beats libvips' quantizer (1,107 against 1,300 bytes). On the 605×447 illustration it's the other way round (13,310 against 12,387). That's no clear winner, so pngquant isn't clearly needed.
+- **Lossless WebP is the best lossless option:** 20–30% smaller than oxipng and 33–59% smaller than libvips' lossless PNG, and fast (about 20 ms against about 220 ms for oxipng). On flat graphics it comes within 1.5–2.3× of the best lossy file while staying exact. On photographic content it's 5× larger, so not worth it there.
+- **If the output must be lossless PNG, oxipng earns its place:** 7–50% smaller than libvips' PNG, mainly because it reduces to a palette when an image has 256 colours or fewer.
+- **Format choice must depend on content,** a "photo or graphic" decision. Palette PNG can't reach score 80 on the photographic PNG at all, while it wins on the small flat graphic.
+
+**Recompressed product images** (3 product photos, already lossy WebP, 550×550):
+- Built-in versus external: unchanged pattern.
+- WebP looks about 35% smaller than JPEG. That's mostly an artefact: re-encoding a WebP source as WebP reproduces its existing artefacts cheaply. Scores measure closeness to an already degraded source, so recompressed uploads need their own quality threshold, or a rule never to increase the size (the "return the original if larger" guardrail).
+
+**Updated answer for step 1:**
+- JPEG, WebP and AVIF need no external tools.
+- pngquant shows no clear advantage over libvips' quantizer.
+- oxipng is worth having only if lossless PNG output is required. Lossless WebP beats it wherever WebP is accepted.
+
+## Step 1: built-in versus external encoders (Kodak)
 
 **Answer: the built-in libvips encoders match or beat the external tools for JPEG, WebP and AVIF. Only palette PNG favours pngquant + oxipng.** For the corporate service, this suggests JPEG, WebP and AVIF need no subprocesses at all. Whether pngquant + oxipng earns its place has to be tested on graphics, which this image set lacks.
 
@@ -43,4 +83,4 @@ Caveats:
 - Kodak holds only photos. Graphics, screenshots, transparency and EXIF cases still need to be added; palette PNG and lossless WebP can only be judged on those.
 - Container timings run on Docker Desktop's VM and are for comparison only.
 
-Still open for step 1: run the comparison on graphics and screenshots, which decides whether pngquant + oxipng is needed.
+Graphics, phone photos and product images: see the section above.

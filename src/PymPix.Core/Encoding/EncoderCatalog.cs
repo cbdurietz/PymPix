@@ -13,6 +13,9 @@ public static class EncoderCatalog
         new AvifencEncoder(),
         new VipsPngPaletteEncoder(),
         new PngquantOxipngEncoder(),
+        new VipsWebpLosslessEncoder(),
+        new VipsPngLosslessEncoder(),
+        new OxipngEncoder(),
     ];
 
     /// <summary>The external tool each format is judged against in the benchmark summary.</summary>

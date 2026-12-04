@@ -23,5 +23,8 @@ public interface IImageEncoder
     /// <summary>Null when usable; otherwise why not (missing tool, libvips built without the codec).</summary>
     string? UnavailableReason { get; }
 
+    /// <summary>True for lossless encoders: quality is ignored, so one encode per image is enough.</summary>
+    bool IsLossless { get; }
+
     byte[] Encode(Image image, int quality);
 }

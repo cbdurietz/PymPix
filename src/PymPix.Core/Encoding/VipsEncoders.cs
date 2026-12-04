@@ -21,6 +21,8 @@ public abstract class VipsEncoder : IImageEncoder
 
     public string? UnavailableReason => _unavailable.Value;
 
+    public virtual bool IsLossless => false;
+
     public byte[] Encode(Image image, int quality) => EncodeCore(image, quality);
 
     protected abstract byte[] EncodeCore(Image image, int quality);
@@ -92,6 +94,32 @@ public sealed class VipsAvifEncoder : VipsEncoder
             effort: 4,
             subsampleMode: Enums.ForeignSubsample.On,
             keep: Enums.ForeignKeep.None);
+}
+
+/// <summary>Lossless WebP, effort 6. Often the smallest option for flat graphics and screenshots.</summary>
+public sealed class VipsWebpLosslessEncoder : VipsEncoder
+{
+    public override string Name => "vips-webp-lossless";
+
+    public override OutputFormat Format => OutputFormat.WebP;
+
+    public override bool IsLossless => true;
+
+    protected override byte[] EncodeCore(Image image, int quality) =>
+        image.WebpsaveBuffer(lossless: true, effort: 6, keep: Enums.ForeignKeep.None);
+}
+
+/// <summary>Truecolour lossless PNG, zlib level 9 with adaptive filtering.</summary>
+public sealed class VipsPngLosslessEncoder : VipsEncoder
+{
+    public override string Name => "vips-png";
+
+    public override OutputFormat Format => OutputFormat.Png;
+
+    public override bool IsLossless => true;
+
+    protected override byte[] EncodeCore(Image image, int quality) =>
+        image.PngsaveBuffer(compression: 9, filter: Enums.ForeignPngFilter.All, keep: Enums.ForeignKeep.None);
 }
 
 /// <summary>Palette PNG via libvips' built-in quantizer (libimagequant or quantizr), max zlib compression.</summary>

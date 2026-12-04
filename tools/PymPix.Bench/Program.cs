@@ -114,7 +114,8 @@ await using (var csv = new StreamWriter(csvPath))
 
         foreach (var encoder in encoders)
         {
-            foreach (var quality in options.Qualities)
+            int[] qualities = encoder.IsLossless ? [100] : options.Qualities;
+            foreach (var quality in qualities)
             {
                 var row = RunOne(encoder, quality, reference, referenceMetric, referencePng, name);
                 rows.Add(row);

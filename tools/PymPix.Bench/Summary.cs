@@ -51,7 +51,7 @@ internal static class Summary
         foreach (var format in Enum.GetValues<OutputFormat>())
         {
             var baseline = EncoderCatalog.BaselineFor(format);
-            foreach (var encoder in encoders.Where(e => e.Format == format))
+            foreach (var encoder in encoders.Where(e => e.Format == format && !e.IsLossless))
             {
                 var encRows = ok.Where(r => r.Encoder == encoder.Name).ToList();
                 if (encRows.Count == 0)
@@ -82,9 +82,36 @@ internal static class Summary
             }
         }
 
+        var lossless = encoders.Where(e => e.IsLossless && ok.Any(r => r.Encoder == e.Name)).ToList();
+        if (lossless.Count > 0)
+        {
+            // Smallest lossy file per image at the highest target: what lossless has to beat.
+            var top = targets.Length - 1;
+            var lossyNames = encoders.Where(e => !e.IsLossless).Select(e => e.Name).ToHashSet();
+            var bestLossy = atTarget
+                .Where(kv => lossyNames.Contains(kv.Key.Encoder) && kv.Value[top] is not null)
+                .GroupBy(kv => kv.Key.Image)
+                .ToDictionary(g => g.Key, g => g.Min(kv => kv.Value[top]!.Value));
+
+            sb.AppendLine();
+            sb.AppendLine("## Lossless");
+            sb.AppendLine();
+            sb.AppendLine(c, $"**vs best lossy** = median over images of (lossless bytes / smallest lossy file reaching {targets[top]}); below 1.00 means lossless is smaller than any lossy option at that score.");
+            sb.AppendLine();
+            sb.AppendLine(c, $"| Encoder | Median bytes | Median encode ms | vs best lossy @ {targets[top]} |");
+            sb.AppendLine("| --- | ---: | ---: | ---: |");
+            foreach (var encoder in lossless)
+            {
+                var encRows = ok.Where(r => r.Encoder == encoder.Name).ToList();
+                var ratios = encRows.Where(r => bestLossy.ContainsKey(r.Image))
+                    .Select(r => r.Bytes / bestLossy[r.Image]).ToList();
+                sb.AppendLine(c, $"| {encoder.Name} | {Median(encRows.Select(r => (double)r.Bytes)):0} | {Median(encRows.Select(r => r.EncodeMs)):0} | {(ratios.Count == 0 ? "–" : string.Create(c, $"{Median(ratios):0.00} (n={ratios.Count})"))} |");
+            }
+        }
+
         // Why cells have fewer images than the run: target outside the swept quality range.
         var misses = new List<string>();
-        foreach (var encoder in encoders)
+        foreach (var encoder in encoders.Where(e => !e.IsLossless))
         {
             var groups = ok.Where(r => r.Encoder == encoder.Name).GroupBy(r => r.Image).ToList();
             for (var ti = 0; ti < targets.Length; ti++)
