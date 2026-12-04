@@ -114,7 +114,7 @@ The steps are ordered by what carries over to the corporate service. Each step e
 4. **Thin minimal API in Docker.** Subprocess overhead of the external tools and how the native libraries behave in a Linux container.
 5. **Azure, Front Door and caching** (optional). Least transferable part; covers the URL contract, format negotiation and cache keys.
 
-- [ ] Step 1: processing core, benchmark tool, test set and baseline
+- [x] Step 1: processing core, benchmark tool, test set and baseline (results in `FINDINGS.md`)
 - [ ] Step 2: quality search and metric comparison
 - [ ] Step 3: edge cases and limits
 - [ ] Step 4: minimal API in Docker
