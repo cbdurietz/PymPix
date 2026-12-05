@@ -17,6 +17,15 @@ if (options is null)
     return parseError is null ? 0 : 2;
 }
 
+if (options.AnalyzeCsvs is { } searchCsvs)
+{
+    var outDir = options.OutDir == "bench-out" ? Path.GetDirectoryName(Path.GetFullPath(searchCsvs[0]))! : options.OutDir;
+    var path = Path.Combine(outDir, "search-analysis.md");
+    await File.WriteAllTextAsync(path, SearchAnalysis.Build(searchCsvs, options.SweepCsv));
+    Console.WriteLine(path);
+    return 0;
+}
+
 if (options.SummarizeCsv is { } csvIn)
 {
     var loadedRows = File.ReadLines(csvIn).Skip(1).Where(l => l.Length > 0).Select(BenchRow.FromCsv).ToList();
@@ -33,11 +42,7 @@ if (options.SummarizeCsv is { } csvIn)
 // No operation cache: every encode should do the full work, so timings are honest.
 Cache.Max = 0;
 
-string[] extensions = [".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".gif", ".avif", ".heic"];
-var sources = Directory.EnumerateFiles(options.ImagesDir, "*", SearchOption.AllDirectories)
-    .Where(f => extensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
-    .Order()
-    .ToList();
+var sources = ReferenceLoader.FindImages(options.ImagesDir);
 
 if (sources.Count == 0)
 {
@@ -47,9 +52,16 @@ if (sources.Count == 0)
 
 var encoders = new List<IImageEncoder>();
 Console.WriteLine($"libvips {NetVips.NetVips.Version(0)}.{NetVips.NetVips.Version(1)}.{NetVips.NetVips.Version(2)}");
+// Search defaults to the built-in lossy encoders: step 1 showed the external tools add nothing.
+var wanted = options.Encoders ?? (options.Search ? ["vips-jpeg", "vips-webp", "vips-avif"] : null);
 foreach (var encoder in EncoderCatalog.All())
 {
-    if (options.Encoders is not null && !options.Encoders.Contains(encoder.Name))
+    if (wanted is not null && !wanted.Contains(encoder.Name))
+    {
+        continue;
+    }
+
+    if (options.Search && encoder.IsLossless)
     {
         continue;
     }
@@ -62,6 +74,11 @@ foreach (var encoder in EncoderCatalog.All())
 
     Console.WriteLine($"  use  {encoder.Name}");
     encoders.Add(encoder);
+}
+
+if (options.Search)
+{
+    return await SearchCommand.RunAsync(options, sources, encoders);
 }
 
 var ssimulacra2 = options.NoSsimulacra2 ? null : Ssimulacra2.TryCreate();
@@ -90,14 +107,7 @@ await using (var csv = new StreamWriter(csvPath))
         Image reference;
         try
         {
-            using var loaded = Image.NewFromFile(source);
-            var normalized = ImageNormalizer.Normalize(loaded);
-            if (options.Width is { } w)
-            {
-                normalized = ImageNormalizer.ResizeToWidth(normalized, w);
-            }
-
-            reference = normalized.CopyMemory();
+            reference = ReferenceLoader.Load(source, options.Width);
         }
         catch (VipsException ex)
         {

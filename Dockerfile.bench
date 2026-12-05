@@ -1,4 +1,4 @@
-# Benchmark image: the bench tool plus every external encoder and scorer.
+# Benchmark image: the bench tool plus every external encoder and scorer (ssimulacra2_rs, dssim).
 #   docker build -f Dockerfile.bench -t pympix-bench .
 #   docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-linux:/out" pympix-bench --images /images/kodak --out /out
 #
@@ -24,7 +24,8 @@ RUN curl -fsSL "https://github.com/mozilla/mozjpeg/archive/refs/tags/v${MOZJPEG_
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal \
     && /root/.cargo/bin/cargo install --locked oxipng \
     && /root/.cargo/bin/cargo install --locked ssimulacra2_rs --no-default-features \
-    && install /root/.cargo/bin/oxipng /root/.cargo/bin/ssimulacra2_rs /opt/tools/
+    && /root/.cargo/bin/cargo install --locked dssim \
+    && install /root/.cargo/bin/oxipng /root/.cargo/bin/ssimulacra2_rs /root/.cargo/bin/dssim /opt/tools/
 
 # ---- bench build ------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_TAG} AS build

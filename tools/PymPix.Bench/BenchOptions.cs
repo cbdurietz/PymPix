@@ -25,6 +25,23 @@ internal sealed record BenchOptions
     /// <summary>Rebuild summary.md from an existing results.csv instead of running.</summary>
     public string? SummarizeCsv { get; init; }
 
+    /// <summary>Step 2: quality search instead of a sweep.</summary>
+    public bool Search { get; init; }
+
+    /// <summary>Metric that drives the search; null = ssimulacra2 when installed, else ssim.</summary>
+    public string? SearchMetric { get; init; }
+
+    public int Tolerance { get; init; } = 3;
+
+    public int QMin { get; init; } = 40;
+
+    public int QMax { get; init; } = 95;
+
+    /// <summary>Analyze one or more search CSVs (optionally against a sweep results.csv).</summary>
+    public string[]? AnalyzeCsvs { get; init; }
+
+    public string? SweepCsv { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -38,6 +55,16 @@ internal sealed record BenchOptions
                                 0.95,0.97,0.99 for SSIM)
           --keep-outputs        Save every encoded file under <out>/files
           --no-ssimulacra2      Skip the external SSIMULACRA2 scorer even if installed
+
+        Quality search (step 2):
+          --search              Search each image × encoder × target for the smallest passing file
+                                (default encoders: vips-jpeg, vips-webp, vips-avif)
+          --metric <name>       Metric driving the search: ssimulacra2, ssim or dssim
+          --tolerance <q>       Stop when the quality bracket is this narrow (default 3)
+          --qrange <min>-<max>  Quality range to search (default 40-95)
+
+        Analysis:
+          PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
         """;
 
     public static BenchOptions? Parse(string[] args, out string? error)
@@ -63,6 +90,15 @@ internal sealed record BenchOptions
                     case "--keep-outputs": options = options with { KeepOutputs = true }; break;
                     case "--no-ssimulacra2": options = options with { NoSsimulacra2 = true }; break;
                     case "--summarize": options = options with { SummarizeCsv = Next() }; break;
+                    case "--search": options = options with { Search = true }; break;
+                    case "--metric": options = options with { SearchMetric = Next() }; break;
+                    case "--tolerance": options = options with { Tolerance = int.Parse(Next(), CultureInfo.InvariantCulture) }; break;
+                    case "--qrange":
+                        var range = ParseList(Next().Replace('-', ','), int.Parse);
+                        options = options with { QMin = range[0], QMax = range[1] };
+                        break;
+                    case "--analyze": options = options with { AnalyzeCsvs = Next().Split(',', StringSplitOptions.TrimEntries) }; break;
+                    case "--sweep": options = options with { SweepCsv = Next() }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }
@@ -74,7 +110,7 @@ internal sealed record BenchOptions
             }
         }
 
-        if (options.SummarizeCsv is not null)
+        if (options.SummarizeCsv is not null || options.AnalyzeCsvs is not null)
         {
             return options;
         }
