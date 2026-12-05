@@ -40,7 +40,8 @@ public sealed class ApiOptions
 
     /// <summary>
     /// Light sharpening after a downscale (libvips sharpen on lightness): blur radius. 0 turns it off.
-    /// Defaults are libvips' own, the strongest setting without visible halos in the sharpening findings.
+    /// Defaults are the "light" setting (sigma 0.5, m1 0, m2 1): about 3–4% more bytes under quality search,
+    /// against 9–16% for libvips' own defaults (m2 3), which are visibly crisper (design decision).
     /// </summary>
     public double SharpenSigma { get; set; } = 0.5;
 
@@ -48,7 +49,7 @@ public sealed class ApiOptions
     public double SharpenM1 { get; set; }
 
     /// <summary>Sharpening slope on edges.</summary>
-    public double SharpenM2 { get; set; } = 3;
+    public double SharpenM2 { get; set; } = 1;
 
     public SharpenSettings Sharpen => new(SharpenSigma, SharpenM1, SharpenM2);
 }

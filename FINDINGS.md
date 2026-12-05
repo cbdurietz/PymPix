@@ -4,7 +4,7 @@ Measured results from the pre-study, newest step first. Each entry states the se
 
 ## Light sharpening after downscale
 
-**Answer:** libvips `sharpen` with its own defaults (sigma 0.5, m1 0, m2 3) gives visibly crisper texture without halos, for about 5 ms per image. Its real cost is file size: about 7–13% more bytes at the same quality setting, and **quality search doesn't win that back: at the same target, sharpened images need 9–16% more bytes**, because a sharper image takes more bytes to reproduce faithfully. Light sharpening costs 3–4% under search but is barely visible. It's built and on by default, applied only after a real downscale.
+**Answer:** libvips `sharpen` with its own defaults (sigma 0.5, m1 0, m2 3) gives visibly crisper texture without halos, for about 5 ms per image. Its real cost is file size: about 7–13% more bytes at the same quality setting, and **quality search doesn't win that back: at the same target, sharpened images need 9–16% more bytes**, because a sharper image takes more bytes to reproduce faithfully. Light sharpening (m2 1) costs 3–4% under search but is barely visible. Light is what's configured now (design decision), applied only after a real downscale.
 
 Setup:
 - `PymPix.Bench --sharpen` in the bench image: the same 37 images, downscaled through the request path (`fit`): all of them to 400 px wide, and the 9 large enough also to 800 px (46 cases; sizes that wouldn't shrink the image are skipped).
@@ -45,12 +45,12 @@ Setup:
 
 **What's built:**
 - `ImageDecoder.Decode` sharpens after resizing and cropping (including focal crops), but only when the image was shrunk at least 1.2× (linear). Never after an upscale or at the original size, and not when `fill` only cropped a small source. The 1.2× threshold is a guess.
-- `PymPix:SharpenSigma`, `SharpenM1` and `SharpenM2` in configuration (default 0.5, 0, 3). Sigma 0 turns it off. The settings are part of the cache key, so changing them replaces cached outputs.
+- `PymPix:SharpenSigma`, `SharpenM1` and `SharpenM2` in configuration (default 0.5, 0, 1: light; first built with libvips' m2 3, switched after the search results). Sigma 0 turns it off. The settings are part of the cache key, so changing them replaces cached outputs.
 - Alpha passes through untouched; only lightness is sharpened.
 - Tests: `SharpeningTests` (contrast, format, alpha, off, the shrink threshold, focal crops, culture-independent cache key).
 
 **For the corporate service:**
-- Sharpen lightly after downscaling: the default is a good starting point. Light isn't worth having, and strong is too much.
+- Sharpen lightly after downscaling. libvips' default (m2 3) is the most you'd want and costs 9–16% in bytes. Light (m2 1, the setting chosen here) keeps the cost to 3–4% for a barely visible effect. Strong is too much.
 - Count the size cost: it's larger with quality search than at a fixed quality. Sharpening is a trade of 9–16% more bytes for visibly crisper texture, not a free improvement.
 - Not measured: whether flat graphics should skip sharpening altogether, and where between 1× and 1.5× shrink it starts to help.
 
