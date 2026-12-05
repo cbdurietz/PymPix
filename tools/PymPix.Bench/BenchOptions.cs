@@ -145,7 +145,7 @@ internal sealed record BenchOptions
                                 attention crop: window position, cost against fit, contact sheets in <out>/sheets
           --sharpen             Every image under --images downscaled to 400 and 800 px, then sharpened at several
                                 strengths: cost, file size, edge strength, zoomed contact sheets in <out>/sheets
-          --sharpen-search      The same downscales without and with default sharpening, quality-searched (WebP, JPEG;
+          --sharpen-search      The same downscales unsharpened, light and libvips default, quality-searched (WebP, JPEG;
                                 DSSIM 0.0025 and SSIMULACRA2 80): chosen quality and bytes at the same target
 
         Analysis:
