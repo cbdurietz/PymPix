@@ -2,6 +2,62 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: lossless metadata stripping for stored JPEG originals (jpegtran)
+
+**Answer:** jpegtran does what the "strip on storage" decision needs. It rotates by the EXIF orientation and drops EXIF, XMP and IPTC while keeping the ICC profile, without decoding the image. The pixel data is provably unchanged, and files get 1–9% smaller depending on the build. Re-encoding instead costs 9–15 SSIMULACRA2 points even at q95, and the files are often larger. Two conditions apply:
+- Run it only on files that passed strict intake.
+- Decide what to do when a lossless rotation isn't possible, which happened with odd image sizes, not with phone photos.
+
+Setup:
+- `PymPix.Bench --strip` in the bench image (now with mozjpeg's jpegtran and Ubuntu's libjpeg-turbo 2.1.5 jpegtran).
+- Command: `jpegtran -copy icc -perfect <transform for the orientation>`, retried with `-trim` if `-perfect` fails. libjpeg-turbo gets `-optimize`; mozjpeg defaults to optimised progressive output.
+- Inputs:
+  - 8 phone photos, 4 of them rotated by EXIF
+  - the 67 MP map
+  - 98 conformance JPEGs
+  - 32 synthetic JPEGs: one photo in all 8 orientations, 768×512 (block-aligned) and 765×509 (not), 4:2:0 and 4:4:4
+- Raw data: `bench-out-strip/strip.csv`.
+
+**Correctness:**
+- **Lossless, proven:** for all 40 rotated outputs made with `-perfect`, undoing the rotation with jpegtran gives a file byte-identical to the original rewritten without markers. jpegtran rearranges the compressed blocks; it never decodes.
+- **Decoded pixels** differ from libvips' own autorotate by at most 2–3 levels in 3–7% of samples. That comes from the decoder's rounding and chroma upsampling, which aren't symmetric under rotation, not from lost data. Unrotated files are identical (difference 0).
+- **Metadata:** in every output EXIF, XMP, IPTC and the orientation tag were gone, and the ICC profile was byte-identical. That held for sRGB, greyscale and CMYK files, with and without a profile.
+- Both jpegtran builds behave identically on correctness.
+
+**When lossless rotation isn't possible:** JPEG stores 8×8 or 16×16 blocks. When the width or height isn't a multiple of the block size, the partial edge blocks can't be moved, and `-perfect` refuses.
+- All 8 phone photos (2592×1944 to 5312×2988, including 2 that need a 270° rotation) and the map rotated perfectly.
+- At 765×509, 6 of 8 orientations failed `-perfect` (all except none and transpose). `-trim` then cuts up to 13 px (4:2:0) or 5 px (4:4:4) from one or two edges. That's a content change, if a small one.
+- Better fallback: copy without rotating, and write a minimal EXIF block that contains only the orientation tag. Browsers apply it (CSS `image-orientation: from-image` has been the default since 2020), and libvips' autorotate handles it in the pipeline. This needs a tool that can write a single tag (for example exiftool); not tested here.
+
+**Damaged files:** jpegtran exits with code 2 when it wrote output but the decoder warned.
+- **Harmless case:** 2 of my Samsung phone photos warn ("Invalid SOS parameters for sequential JPEG") and come out fine and lossless. Treating exit code 2 as failure would wrongly reject them.
+- **Not harmless:** on the conformance suite, jpegtran also wrote output for 8 truncated or corrupted files, faithfully copying the damage.
+- Run stripping only after strict intake (`failOn: Error`): the Samsung files pass it and the damaged ones don't. Then accept exit code 2 on files that passed.
+
+**Size and speed** (per file, inside the container):
+
+| | libjpeg-turbo jpegtran (`-optimize`) | mozjpeg jpegtran (default) |
+| --- | --- | --- |
+| Phone photo, 1.6–3.8 MB | 68–121 ms; output 1–3% smaller than input | 290–750 ms; output 6–9% smaller |
+| 67 MP map, 26 MB | 0.96 s; same size | 5.0 s; 5% smaller |
+
+- The saving is the dropped EXIF (1–22 KB with embedded thumbnails) plus Huffman optimisation. mozjpeg's extra 4–7% comes from its progressive scan search, at 4–5× the time. That's acceptable at upload time; `-fastcrush` would trade some of it back (not measured).
+
+**Re-encoding instead** (libvips: autorotate, convert to sRGB, mozjpeg encoder; scored against the decoded original):
+
+| | q90 | q95 |
+| --- | --- | --- |
+| Phone photos: size vs original | 25–45% | 45–72% |
+| Phone photos: SSIMULACRA2 | 82–87 | 86–91 |
+| Map: size vs original, SSIMULACRA2 | 93%, 81.7 | 114%, 85.0 |
+
+- Phone originals are already high quality, so one re-encode costs a visible generation of quality (90 is about "visually lossless"), and every later output is made from the worse copy. On the map, q95 is even larger than the original.
+
+**For the corporate service:**
+- At upload: strict intake, then jpegtran `-copy icc -perfect` with the orientation's transform. Accept exit code 2 only for files that passed intake. If `-perfect` fails, keep the original orientation and write an orientation-only EXIF block rather than trimming or re-encoding.
+- libjpeg-turbo's jpegtran (one apt package) is fast enough for any upload path. mozjpeg's saves 4–7% more storage at 4–5× the CPU.
+- Other formats need their own lossless route. PNG can be stripped by libvips (re-encoding PNG is lossless). WebP needs `webpmux -strip`, not a libvips re-encode, and HEIC has no tool chosen yet. None of these were tested here.
+
 ## Step 5: caching, cache keys and format negotiation (local only)
 
 **Answer:**

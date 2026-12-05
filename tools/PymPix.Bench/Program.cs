@@ -47,6 +47,12 @@ if (options.LoadUrl is not null)
 // No operation cache: every encode should do the full work, so timings are honest.
 Cache.Max = 0;
 
+if (options.Strip)
+{
+    PymPix.Core.Intake.LoaderPolicy.ApplyDefault();
+    return await StripCommand.RunAsync(options);
+}
+
 if (options.Overhead)
 {
     return await OverheadCommand.RunAsync(options);

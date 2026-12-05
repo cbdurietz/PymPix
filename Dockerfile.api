@@ -20,6 +20,10 @@ RUN curl -fsSL "https://github.com/mozilla/mozjpeg/archive/refs/tags/v${MOZJPEG_
     && cmake --build /tmp/mozjpeg-build --target cjpeg-static -j"$(nproc)" \
     && install -D /tmp/mozjpeg-build/cjpeg-static /opt/tools/cjpeg
 
+# mozjpeg's jpegtran: lossless rotation and metadata stripping for stored originals.
+RUN cmake --build /tmp/mozjpeg-build --target jpegtran-static -j"$(nproc)" \
+    && install -D /tmp/mozjpeg-build/jpegtran-static /opt/tools/jpegtran
+
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal \
     && /root/.cargo/bin/cargo install --locked oxipng \
     && /root/.cargo/bin/cargo install --locked ssimulacra2_rs --no-default-features \

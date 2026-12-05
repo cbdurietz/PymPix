@@ -75,6 +75,12 @@ internal sealed record BenchOptions
 
     public int IdleSeconds { get; init; }
 
+    /// <summary>jpegtran: lossless rotation and metadata stripping for JPEG originals.</summary>
+    public bool Strip { get; init; }
+
+    /// <summary>Image to build synthetic test JPEGs from (8 orientations, aligned and odd sizes).</summary>
+    public string? StripSource { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -112,6 +118,11 @@ internal sealed record BenchOptions
           --query <qs>          Query string, e.g. "w=1600&fmt=webp" --accept <value>   Accept header to send
           --label <name>        Row label in load.csv                --warmup <n>       Unmeasured requests first
           --idle <s>            Wait this long after the run, then read memory again
+
+        Stripping originals:
+          --strip               jpegtran on every JPEG under --images (comma-separated folders): rotate by EXIF,
+                                drop metadata, keep ICC; verify and compare with re-encoding
+          --strip-source <img>  Also test synthetic JPEGs built from this image in all 8 orientations
 
         Analysis:
           PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
@@ -163,6 +174,8 @@ internal sealed record BenchOptions
                     case "--label": options = options with { Label = Next() }; break;
                     case "--warmup": options = options with { Warmup = int.Parse(Next(), CultureInfo.InvariantCulture) }; break;
                     case "--idle": options = options with { IdleSeconds = int.Parse(Next(), CultureInfo.InvariantCulture) }; break;
+                    case "--strip": options = options with { Strip = true }; break;
+                    case "--strip-source": options = options with { StripSource = Next() }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }
