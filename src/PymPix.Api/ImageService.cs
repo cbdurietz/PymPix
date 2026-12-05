@@ -51,8 +51,8 @@ public sealed class JobLimiter(IOptions<ApiOptions> options)
 
 /// <summary>
 /// GET /img/{path}: source lookup → cache key → Blob output cache → render on a miss.
-/// The cache key is a hash of the source version, the normalized options and, for fmt=auto,
-/// the Accept class (avif, webp or legacy) rather than the raw Accept header.
+/// The cache key is a hash of the source version, the normalized options, the server's sharpening
+/// settings and, for fmt=auto, the Accept class (avif, webp or legacy) rather than the raw Accept header.
 /// </summary>
 public sealed class ImageService(
     ImagePipeline pipeline,
@@ -89,7 +89,7 @@ public sealed class ImageService(
         request = request.Focus is null && source.Focus is { } stored ? request with { Focus = stored } : request;
         var acceptClass = request.AutoFormat ? AcceptClass(accept) : "-";
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"v1|{path}|{source.Version}|{request.Key}|{acceptClass}")));
+            $"v1|{path}|{source.Version}|{request.Key}|{acceptClass}|{_options.Sharpen}")));
         return (source, key, request);
     }
 

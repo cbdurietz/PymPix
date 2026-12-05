@@ -1,3 +1,5 @@
+using PymPix.Core;
+
 namespace PymPix.Api;
 
 /// <summary>Bound from the "PymPix" configuration section (env: PymPix__MaxJobs=4 and so on).</summary>
@@ -35,4 +37,18 @@ public sealed class ApiOptions
 
     /// <summary>Let identical concurrent misses wait for one render instead of each rendering.</summary>
     public bool CollapseRequests { get; set; } = true;
+
+    /// <summary>
+    /// Light sharpening after a downscale (libvips sharpen on lightness): blur radius. 0 turns it off.
+    /// Defaults are libvips' own, the strongest setting without visible halos in the sharpening findings.
+    /// </summary>
+    public double SharpenSigma { get; set; } = 0.5;
+
+    /// <summary>Sharpening slope in flat areas; 0 leaves smooth areas and noise alone.</summary>
+    public double SharpenM1 { get; set; }
+
+    /// <summary>Sharpening slope on edges.</summary>
+    public double SharpenM2 { get; set; } = 3;
+
+    public SharpenSettings Sharpen => new(SharpenSigma, SharpenM1, SharpenM2);
 }

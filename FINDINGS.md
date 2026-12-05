@@ -2,6 +2,46 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Light sharpening after downscale
+
+**Answer:** libvips `sharpen` with its own defaults (sigma 0.5, m1 0, m2 3) gives visibly crisper texture without halos, for about 5 ms per image. Its real cost is file size: about 7–13% more bytes at the same quality setting. It's built and on by default, applied only after a real downscale.
+
+Setup:
+- `PymPix.Bench --sharpen` in the bench image: the same 37 images, downscaled through the request path (`fit`): all of them to 400 px wide, and the 9 large enough also to 800 px (46 cases; sizes that wouldn't shrink the image are skipped).
+- Variants: none, light (sigma 0.5, m2 1), libvips default (sigma 0.5, m2 3), strong (sigma 1.0, m2 2). All with m1 0, so flat areas stay untouched.
+- Measured: time of the sharpen step (median of 5), WebP and JPEG size at q80 relative to no sharpening, and mean Sobel gradient (edge strength) relative to no sharpening.
+- Contact sheets: the most detailed 120 px tile of each image, zoomed 3× with nearest neighbour, in all four variants.
+- Raw data: `bench-out-sharpen/sharpen.csv`, sheets in `bench-out-sharpen/sheets/`.
+
+| Variant | Time (median, range) | WebP size | JPEG size | Edge strength |
+| --- | --- | ---: | ---: | ---: |
+| light | 5.0 ms (3.9–9.0) | +4.6% | +2.8% | +1.3% |
+| libvips default | 5.0 ms (3.7–8.8) | +11.4% (−1 to +21%) | +7.1% | +3.7% |
+| strong | 5.2 ms (3.7–9.6) | +33% (+9 to +45%) | +21% | +20% |
+
+- By group, the default added about 13% (WebP) on Kodak, 7% on the phone photos and 12% on product shots and graphics. Phone photos shrink 5–10×, so there is less fine detail left to sharpen.
+- The time doesn't depend on the strength, only on the output size.
+
+**Judged by eye** (3× zoom on Kodak, product and graphics sheets):
+- Light is hard to tell from none.
+- The default visibly crisps texture (a hat's mesh, motocross helmets and lettering) and still looks natural. On text and flat graphics it adds a slight edge without visible outlines.
+- Strong draws halos: light outlines around white text on dark backgrounds, a dark rim around a flat blue circle, and crunchy texture.
+
+**How libvips sharpen behaves** (from building the tests):
+- With sigma 0.5 it only acts on very fine detail. A hard edge changed by up to 28 levels and an edge blurred 0.7 px by 5, but an edge blurred 1.5 px or more was not changed at all. It restores crispness; it can't rescue a blurry image.
+- m1 0 doesn't protect against strong noise: pixel-to-pixel jumps above the threshold count as edges, and noise with sigma 30 changed by up to 48 levels. After a real downscale, noise is mostly averaged away, which is one reason to sharpen only after shrinking.
+
+**What's built:**
+- `ImageDecoder.Decode` sharpens after resizing and cropping (including focal crops), but only when the image was shrunk at least 1.2× (linear). Never after an upscale or at the original size, and not when `fill` only cropped a small source. The 1.2× threshold is a guess.
+- `PymPix:SharpenSigma`, `SharpenM1` and `SharpenM2` in configuration (default 0.5, 0, 3). Sigma 0 turns it off. The settings are part of the cache key, so changing them replaces cached outputs.
+- Alpha passes through untouched; only lightness is sharpened.
+- Tests: `SharpeningTests` (contrast, format, alpha, off, the shrink threshold, focal crops, culture-independent cache key).
+
+**For the corporate service:**
+- Sharpen lightly after downscaling: the default is a good starting point. Light isn't worth having, and strong is too much.
+- Count the size cost. 7–13% more bytes at a fixed quality is real, and quality search will partly win it back by choosing a lower quality for the sharper image (not measured). Decide with a quality search run, not by eye alone.
+- Not measured: whether flat graphics should skip sharpening altogether, and where between 1× and 1.5× shrink it starts to help.
+
 ## Smart crop, focal points, height and fit
 
 **Answer:** height, fit and crop fit into the same single libvips `thumbnail` call, so shrink-on-load still works and smart crop runs on the already shrunk image. It's cheap: attention adds 4–12 ms per request. It is not reliable, though. Attention clearly beats a centre crop when one subject sits off-centre, but it has no idea what a face is: it chases skin tones and saturated colour, and sometimes cuts faces or drops one of two subjects. Entropy fails differently, and neither wins consistently. Focal points, now built, fixed every attention failure that was tried.
@@ -64,7 +104,6 @@ Setup:
 - Don't rely on smart crop for people or editorial images. Store a focal point per source image (set by an editor, or by a face detector if one is added later), crop around it, and use attention only as a fallback when no focal point exists.
 - Define what `fill` does with small sources. Keeping the box's shape without upscaling worked better for layouts than libvips' default.
 - An editor interface for setting focal points is the missing piece; the storage format (Blob metadata) is ready for it.
-- Not built yet: the "sharpen lightly" step from the design.
 
 ## Follow-up: lossless metadata stripping for stored WebP originals (webpmux)
 

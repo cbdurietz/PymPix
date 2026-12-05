@@ -35,6 +35,9 @@ dotnet run --project tools/PymPix.Bench -- --summarize bench-out-linux/results.c
 # Smart crop: centre, entropy and attention in four box shapes; contact sheets in bench-out-crop/sheets
 docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-crop:/out" pympix-bench --crop --images /images/kodak,/images/product --out /out
 
+# Sharpening after downscale: none, light, libvips default, strong; zoomed contact sheets in bench-out-sharpen/sheets
+docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-sharpen:/out" pympix-bench --sharpen --images /images/kodak,/images/product --out /out
+
 # Lossless JPEG stripping with jpegtran (follow-up); --strip-source adds synthetic files in all 8 orientations
 docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-strip:/out" pympix-bench --strip --images /images/phone --out /out
 ```
@@ -63,7 +66,7 @@ Without Docker: `dotnet run --project src/PymPix.Api` (or F5) starts on http://l
 
 Azurite's development connection string is public, so it isn't a secret; production should use a managed identity rather than a connection string.
 
-Query options: `w` and `h` (box; either may be omitted), `fit` (`auto`, `fit`/`contain`, `fill`/`cover`, `exact`; `auto` = `fill` with both sides, else `fit`), `crop` (for `fill`: `attention`, `entropy`, `centre`), `fp` (focal point `x,y` as fractions of the upright image; overrides `crop` and any stored focal point), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`; it must write the negotiated format, so pair it with `fmt=webp` or a WebP `Accept` header, or get 400 "Encoder mismatch"). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings, in any layer above: `SourceDir`, `MaxJobs`, `MaxQueue`, `EnableAvif`, `VipsConcurrency`, `VipsCacheMax`, `BlobConnectionString`, `SourceContainer`, `CacheContainer`, `CacheMaxAgeSeconds`, `CollapseRequests` (see `src/PymPix.Api/ApiOptions.cs`).
+Query options: `w` and `h` (box; either may be omitted), `fit` (`auto`, `fit`/`contain`, `fill`/`cover`, `exact`; `auto` = `fill` with both sides, else `fit`), `crop` (for `fill`: `attention`, `entropy`, `centre`), `fp` (focal point `x,y` as fractions of the upright image; overrides `crop` and any stored focal point), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`; it must write the negotiated format, so pair it with `fmt=webp` or a WebP `Accept` header, or get 400 "Encoder mismatch"). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings, in any layer above: `SourceDir`, `MaxJobs`, `MaxQueue`, `EnableAvif`, `VipsConcurrency`, `VipsCacheMax`, `BlobConnectionString`, `SourceContainer`, `CacheContainer`, `CacheMaxAgeSeconds`, `CollapseRequests`, `SharpenSigma`, `SharpenM1`, `SharpenM2` (light sharpening after a downscale; `SharpenSigma=0` turns it off) (see `src/PymPix.Api/ApiOptions.cs`).
 
 ### Local stack with Blob cache and edge (step 5)
 

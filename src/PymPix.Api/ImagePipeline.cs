@@ -142,7 +142,7 @@ public sealed class ImagePipeline
                 intake.Width, intake.Height, timings);
         }
 
-        // 2–3. Decode, rotate, sRGB, then fit or crop to the box (gamma space, shrink-on-load).
+        // 2–3. Decode, rotate, sRGB, fit or crop to the box (gamma space, shrink-on-load), sharpen lightly.
         if (request.Resize.Validate(_limits.MaxPixels) is { } invalid)
         {
             throw new PipelineException(400, "Invalid size", invalid);
@@ -151,7 +151,7 @@ public sealed class ImagePipeline
         Image image;
         try
         {
-            image = ImageDecoder.Decode(input, request.Resize, _limits.FailOn);
+            image = ImageDecoder.Decode(input, request.Resize, _limits.FailOn, _options.Sharpen);
         }
         catch (VipsException ex)
         {
