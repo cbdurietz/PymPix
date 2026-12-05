@@ -9,10 +9,16 @@ namespace PymPix.Core;
 /// </summary>
 public static class ImageNormalizer
 {
-    public static Image Normalize(Image input)
+    /// <param name="input">The decoded image.</param>
+    /// <param name="applyOrientation">
+    /// False leaves the pixels as stored, for formats whose EXIF orientation browsers ignore
+    /// (see <see cref="Intake.ImageDecoder.AppliesOrientation"/>).
+    /// </param>
+    public static Image Normalize(Image input, bool applyOrientation = true)
     {
         // EXIF orientation first, so later crop coordinates refer to what the viewer sees.
-        var img = input.Autorot();
+        // Always a new image (Copy is lazy): callers dispose the input.
+        var img = applyOrientation ? input.Autorot() : input.Copy();
 
         if (img.Interpretation == Enums.Interpretation.Cmyk || img.Contains("icc-profile-data"))
         {

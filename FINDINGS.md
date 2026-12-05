@@ -46,6 +46,7 @@ Setup:
   - Follow the browsers: ignore EXIF orientation for WebP sources, so outputs match what users already see.
   - Follow the tag: rotate before storing, at the cost of a re-encode for lossy files.
   - Either way, autorotating WebP outputs while serving the stored WebP unrotated is the inconsistent choice.
+  - **Decided: follow the browsers.** `ImageDecoder` no longer applies EXIF orientation to WebP in any decode strategy (`ImageDecoder.AppliesOrientation`, covered by `DecodeOrientationTests`); every other format still follows the tag.
 
 ## Follow-up: API configuration, line endings and image rebuild
 
