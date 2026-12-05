@@ -3,7 +3,7 @@
 #   docker build -f Dockerfile.api --target api-chiseled -t pympix-api:chiseled . (built-in encoders only, no shell)
 #   docker run --rm -p 8080:8080 -v "${PWD}/images:/images:ro" -e PymPix__SourceDir=/images pympix-api
 #
-# The tools stage is identical to Dockerfile.bench, so Docker reuses its cached layers.
+# The tools stage matches Dockerfile.bench except that the bench also builds mozjpeg's jpegtran for comparison.
 
 ARG DOTNET_TAG=10.0
 
@@ -19,10 +19,6 @@ RUN curl -fsSL "https://github.com/mozilla/mozjpeg/archive/refs/tags/v${MOZJPEG_
         -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=FALSE -DPNG_SUPPORTED=FALSE -DWITH_TURBOJPEG=FALSE \
     && cmake --build /tmp/mozjpeg-build --target cjpeg-static -j"$(nproc)" \
     && install -D /tmp/mozjpeg-build/cjpeg-static /opt/tools/cjpeg
-
-# mozjpeg's jpegtran: lossless rotation and metadata stripping for stored originals.
-RUN cmake --build /tmp/mozjpeg-build --target jpegtran-static -j"$(nproc)" \
-    && install -D /tmp/mozjpeg-build/jpegtran-static /opt/tools/jpegtran
 
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal \
     && /root/.cargo/bin/cargo install --locked oxipng \
@@ -54,8 +50,9 @@ ENTRYPOINT ["dotnet", "/app/PymPix.Api.dll"]
 FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_TAG} AS api
 ENV MALLOC_ARENA_MAX=2 VIPS_CONCURRENCY=1
 # libjemalloc2 is installed but only used when LD_PRELOAD points at it (memory experiment).
+# libjpeg-turbo-progs: jpegtran for lossless stripping of JPEG originals (Handover decision).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        webp libavif-bin pngquant gifsicle libjemalloc2 \
+        webp libavif-bin pngquant gifsicle libjemalloc2 libjpeg-turbo-progs \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=tools /opt/tools/ /usr/local/bin/
 COPY --from=build /app /app
