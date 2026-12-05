@@ -2,6 +2,35 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: API configuration, line endings and image rebuild
+
+**Answer:** standard ASP.NET Core layering covers the service's configuration with no custom code. The repository now pins line endings, and all three Docker images rebuild and pass a smoke test after the change.
+
+**Configuration** (lowest to highest precedence: `appsettings.json`, `appsettings.Development.json`, user secrets in Development, environment variables `PymPix__*`):
+- `appsettings.Development.json` is kept out of the publish output with `<Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />`. Verified: `/app` in the API image holds only `appsettings.json`, so local paths can't leak into a container even if someone sets `ASPNETCORE_ENVIRONMENT=Development` there.
+- A relative `SourceDir` is resolved against the content root (the project folder under `dotnet run` and F5), not the working directory, so `../../images` works from both Visual Studio and the CLI.
+- `launchSettings.json` is IDE-generated and was briefly committed by accident. It now holds one clean profile (`http://localhost:5080`, Development) and is committed deliberately; anything machine-specific belongs in user secrets.
+- Pitfall: `dotnet user-secrets init` rewrites the `.csproj`, including its line endings, so text replacements prepared against the old file silently stopped matching.
+
+**Line endings:**
+- With `core.autocrlf=true` and no `.gitattributes`, files written by different tools (PowerShell, `dotnet` CLI, the editor) ended up with mixed endings, which Visual Studio flags on open. The repository content itself was all LF; only working copies were affected.
+- Fix: `.gitattributes` with `* text=auto`, plus `eol=lf` for `Dockerfile*` and `deploy/**`, which are read inside Linux containers; `.editorconfig` tells editors the same. Renormalising changed no stored content.
+
+**Docker images, rebuilt 2026-12-05:**
+
+| Image | Size | Smoke test |
+| --- | --- | --- |
+| `pympix-api` (Ubuntu, CLI tools) | 695 MB | `/healthz`, `/info` (11 encoders, 3 scorers), `/img` as WebP, `POST /optimize` as JPEG, DSSIM quality search, cwebp and mozjpeg overrides: all 200 |
+| `pympix-api-chiseled` (libvips only) | 216 MB | `/img` and `POST /optimize`: 200. Search and CLI encoders: 400, as expected without the tools |
+| `pympix-bench` | 889 MB | Full run on one Kodak image: 75 encodes in 35 s. jpegtran present, exiftool removed |
+
+- The API images grew by 7 MB since step 4 (688 MB and 209 MB), from the code added since then.
+- An encoder override must match the negotiated format: `encoder=cwebp` without `fmt=webp` or a WebP `Accept` header returns 400 "Encoder mismatch", by design.
+
+**For the corporate service:**
+- Use the same layering, and keep the Development file out of the publish output. In production, use a managed identity so no layer holds a secret.
+- Add `.gitattributes` and `.editorconfig` from the first commit, with LF forced for anything that runs in a Linux container.
+
 ## Follow-up: lossless metadata stripping for stored JPEG originals (jpegtran)
 
 **Answer:** jpegtran does what the "strip on storage" decision needs. It rotates by the EXIF orientation and drops EXIF, XMP and IPTC while keeping the ICC profile, without decoding the image. The pixel data is provably unchanged, and files get 1–9% smaller depending on the build. Re-encoding instead costs 9–15 SSIMULACRA2 points even at q95, and the files are often larger. Two conditions apply:
@@ -210,7 +239,7 @@ Setup:
 - **Quality search on the request path:** DSSIM target 0.0025 at 4 clients gives 2.0 requests/s, p50 1.3 s and p95 6.0 s. Fixed quality gives 13.5 requests/s at 170 ms, so the search costs about 7× in throughput. That confirms step 2: search belongs in background workers.
 - **Back-pressure:** with 4 jobs, a queue of 8 and 32 clients, requests beyond the queue get an immediate 503, and memory stays at 780 MB.
 - **A 1 GB memory limit with 16 parallel jobs** wasn't killed. That's only because Docker Desktop allows swap: resident memory peaked just above the limit, at about 1,080 MB. It was 15% slower with a p99 of 4.3 s. With 6 jobs it ran at full speed with a p99 of 2.3 s. Container Apps has no swap, so this would be an out-of-memory kill.
-- **Image size:** `dotnet publish` without `-r linux-x64` ships NetVips.Native for 8 platforms, 140 MB of dead weight. With it, the Ubuntu image with tools is 688 MB and the chiseled image 209 MB. NetVips.Native needs only glibc, so it runs in chiseled. The external tools and scorers don't, because chiseled has no package manager.
+- **Image size:** `dotnet publish` without `-r linux-x64` ships NetVips.Native for 8 platforms, 140 MB of dead weight. With it, the Ubuntu image with tools is 688 MB and the chiseled image 209 MB (695 MB and 216 MB at the 2026-12-05 rebuild). NetVips.Native needs only glibc, so it runs in chiseled. The external tools and scorers don't, because chiseled has no package manager.
 - **Guardrail and privacy:** "return the original if it's smaller" can leak EXIF GPS data, because the original still carries the metadata the pipeline strips. The API only serves the original when it has no EXIF, XMP or IPTC (later relaxed for JPEGs whose EXIF holds only the orientation tag; see the jpegtran follow-up).
 
 **For the corporate service:**
