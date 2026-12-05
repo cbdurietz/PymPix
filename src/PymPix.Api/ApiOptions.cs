@@ -12,7 +12,7 @@ public sealed class ApiOptions
     /// <summary>Requests waiting for a job slot before the service answers 503.</summary>
     public int MaxQueue { get; set; } = 64;
 
-    /// <summary>Offer AVIF in format negotiation. Off in v1 (Handover decision).</summary>
+    /// <summary>Offer AVIF in format negotiation. Off in v1 (design decision).</summary>
     public bool EnableAvif { get; set; }
 
     /// <summary>libvips operation cache size. 0: buffers from requests are never reused, so caching only holds memory.</summary>

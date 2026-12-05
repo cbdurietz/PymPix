@@ -135,7 +135,7 @@ public sealed class ImagePipeline
             };
         }
 
-        // Animated GIF and WebP pass through unchanged in v1 (Handover decision).
+        // Animated GIF and WebP pass through unchanged in v1 (design decision).
         if (intake.Frames > 1 && intake.Format is InputFormat.Gif or InputFormat.WebP)
         {
             return new PipelineOutput(input, ContentType(intake.Format), "none", null, null, 0, "animated",

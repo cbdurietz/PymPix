@@ -196,7 +196,7 @@ Setup:
 
 **Revalidation, outage and source changes:**
 - `If-None-Match` through the edge gives 304. The ETag is derived from the cache key, so it's known without rendering.
-- **API stopped:** cached URLs still come from the edge, and uncached URLs get the original straight from Blob: the same bytes, with `X-Edge-Fallback: original`. This is the Handover's "serve originals on outage" decision working. Without the fallback rule, the edge returns 502.
+- **API stopped:** cached URLs still come from the edge, and uncached URLs get the original straight from Blob: the same bytes, with `X-Edge-Fallback: original`. This is the "serve originals on outage" decision in DESIGN.md working. Without the fallback rule, the edge returns 502.
   - **Privacy gap:** the fallback serves the original as uploaded, including EXIF (GPS) that the pipeline strips. Either strip metadata when originals are stored, or accept the leak during outages.
 - **Source replaced under the same path:** the API sees the new Blob ETag, computes a new key and renders the new image at once. The edge keeps serving the old one until max-age expires (one day here). The URL contract therefore needs either versioned URLs (content hash or version in the path, then `immutable` with a long max-age) or an edge purge on every upload.
 

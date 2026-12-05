@@ -1,4 +1,4 @@
-# Image Optimization Service — Handover
+# Image Optimization Service — Design
 
 Dec 4, 2026 · @CB Du Rietz
 

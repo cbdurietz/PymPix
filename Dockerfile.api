@@ -34,7 +34,7 @@ COPY src/ src/
 # -r linux-x64: without it, NetVips.Native for all 8 platforms ships (about 140 MB extra).
 RUN dotnet publish src/PymPix.Api -c Release -r linux-x64 --self-contained false -o /app
 
-# ---- runtime settings shared by both images (Handover decision, step 4 findings) ----
+# ---- runtime settings shared by both images (design decision, step 4 findings) ----
 # MALLOC_ARENA_MAX=2: glibc otherwise keeps freed native memory in up to 8 arenas per core (RSS ~2x).
 # VIPS_CONCURRENCY=1: libvips counts host cores, not the cgroup quota; requests already fill the CPUs.
 # PymPix__MaxJobs defaults to the CPU count .NET sees, which does respect the quota.
@@ -50,7 +50,7 @@ ENTRYPOINT ["dotnet", "/app/PymPix.Api.dll"]
 FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_TAG} AS api
 ENV MALLOC_ARENA_MAX=2 VIPS_CONCURRENCY=1
 # libjemalloc2 is installed but only used when LD_PRELOAD points at it (memory experiment).
-# libjpeg-turbo-progs: jpegtran for lossless stripping of JPEG originals (Handover decision).
+# libjpeg-turbo-progs: jpegtran for lossless stripping of JPEG originals (design decision).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         webp libavif-bin pngquant gifsicle libjemalloc2 libjpeg-turbo-progs \
     && rm -rf /var/lib/apt/lists/*

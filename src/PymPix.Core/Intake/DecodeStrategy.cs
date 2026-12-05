@@ -22,7 +22,7 @@ public static class ImageDecoder
     /// <summary>
     /// Whether the EXIF orientation tag is applied. Not for WebP: browsers ignore it there (Chrome
     /// draws WebP as stored) and RFC 9649 doesn't define it, so outputs follow what users already
-    /// see (Handover decision). Other formats follow the tag, as browsers do.
+    /// see (design decision). Other formats follow the tag, as browsers do.
     /// </summary>
     public static bool AppliesOrientation(InputFormat format) => format != InputFormat.WebP;
 

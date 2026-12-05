@@ -1,6 +1,6 @@
 # PymPix
 
-Private pre-study of an image optimization service in C# with NetVips. Design: [Handover.md](Handover.md). Results: [FINDINGS.md](FINDINGS.md).
+Private pre-study of an image optimization service in C# with NetVips. Design and decisions: [DESIGN.md](DESIGN.md). Results: [FINDINGS.md](FINDINGS.md).
 
 ## Layout
 
