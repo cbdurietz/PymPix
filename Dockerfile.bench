@@ -42,7 +42,7 @@ RUN dotnet publish tools/PymPix.Bench -c Release -o /app
 # ---- runtime ----------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG}
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        webp libavif-bin pngquant gifsicle libjpeg-turbo-progs libimage-exiftool-perl \
+        webp libavif-bin pngquant gifsicle libjpeg-turbo-progs \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=tools /opt/tools/ /usr/local/bin/
 COPY --from=build /app /app
