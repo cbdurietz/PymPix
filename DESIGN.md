@@ -90,9 +90,9 @@ Everything runs on one machine with Docker; only storage needs an Azure emulator
 | Azure Storage Explorer | Browse emulated storage | Optional |
 | docker-compose | Wire API, Azurite and queue emulator together | Mimics the Container Apps setup |
 
-**Docker images.** `Dockerfile.api` builds `pympix-api` (Ubuntu, all CLI tools, 695 MB) and, with `--target api-chiseled`, `pympix-api-chiseled` (libvips only, 216 MB). `Dockerfile.bench` builds `pympix-bench` (889 MB). All three were rebuilt and smoke-tested on 2026-12-05, after the line-ending change.
+**Docker images.** `Dockerfile.api` builds `pympix-api` (Ubuntu, all CLI tools, 696 MB) and, with `--target api-chiseled`, `pympix-api-chiseled` (libvips only, 216 MB). `Dockerfile.bench` builds `pympix-bench` (889 MB). All three were last rebuilt and smoke-tested on 2026-12-05, after the demo page was added; both API images serve it.
 
-**Running it.** `README.md` has a quick start; `docs/api.md` covers starting the API (Docker, chiseled or `dotnet run`), adding images, every option, configuration and the local Azurite and edge stack.
+**Running it.** `README.md` has a quick start; `docs/api.md` covers starting the API (Docker, chiseled or `dotnet run`), adding images, every option, configuration and the local Azurite and edge stack. The port depends on how the API is started (5080 with `dotnet run`, 8080 in Docker); `docs/api.md` has the table. `/demo.html` (`src/PymPix.Api/wwwroot`, served by the API with static files) renders one image with each URL option side by side, and lets you set a focal point by clicking. It's a pre-study tool: the corporate service should keep it out of the production image or behind a setting. Its focal point picker is a starting point for the focal point editor (see the `fill` crop decision).
 
 **Configuration and repository conventions.** See Decisions for service configuration and line endings. `launchSettings.json` holds only the local launch profile; machine-specific settings go in user secrets or environment variables.
 

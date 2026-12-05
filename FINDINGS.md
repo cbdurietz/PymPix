@@ -2,6 +2,41 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: demo page
+
+**Answer:** the API now serves `/demo.html`, a page that renders one source image with each URL option side by side. Each picture shows its URL and the size, bytes, encoder, quality and render time from the response headers. Seeing the options beats reading about them: a box drawn around `fit` results, crop windows in tall and wide boxes, a focal point you click, byte bars across formats, and a 3× zoom on quality artefacts. Building it needed one change to the API: static files.
+
+**What's built:**
+- `src/PymPix.Api/wwwroot/demo.html`, served with `UseStaticFiles()`. One self-contained file, with no libraries and no build step.
+- The page is on the same origin as `/img`, so it can read the `X-PymPix-*` and `Server-Timing` headers, and its relative URLs work on any port. That also sidesteps the port question below.
+- Sections: width and height, `fit`, `crop` and `fp` (click the image to move the point), boxes larger than the image, `fmt`, `q`, quality search, errors, and a form to try any combination.
+  - The metric and encoder lists come from `/info`. Quality search uses the best metric the server has: DSSIM in the full image, SSIM in the chiseled image and on Windows.
+- Requests send a browser's image Accept header, so `fmt=auto` negotiates as a real `<img>` would.
+- At most 4 requests run at once, so the page doesn't fill the job queue. `cache: no-store`, so every load renders and the times are real.
+- The launch profile opens it on F5. `/demo.html?path=…` shows another image.
+
+**Checked:**
+- In headless Chrome against `dotnet run` on Windows: every section rendered, and the three error cards showed the problem JSON.
+- Both rebuilt API images serve the page (200, 23 KB). In both, a focal point crop came back at the size asked for.
+
+**What it shows** (`kodak/kodim23.png`, 768×512, Windows, built-in encoders):
+
+| Request | Result |
+| --- | --- |
+| Original size / `w=600` / `w=300` | 27.2 / 20.4 / 7.9 KB WebP |
+| `w=400`: AVIF / WebP / JPEG / palette PNG | 9.5 / 11.7 / 14.6 / 48.0 KB |
+| `w=400&fmt=webp`, q10 / q40 / q80 / q95 | 3.3 / 6.2 / 11.7 / 28.7 KB |
+| `w=400&fmt=webp`, SSIM search to 0.90 / 0.95 / 0.98 | q43 6.5 KB / q72 9.4 KB / q93 24.1 KB, 4–5 encodes |
+
+- Times from `Server-Timing` with four requests at once on a development machine are only indicative. Most renders took 40–130 ms, a quality search about 250 ms, and the palette PNG 470 ms.
+- Halving the width cuts the bytes to about 40%. From q80 to q95 the bytes more than double.
+- For SSIM targets 0.90 to 0.98, the search chose q43 to q93. A narrow range of scores spans almost the whole quality scale, as step 2 found for SSIM.
+
+**For the corporate service:**
+- A page like this explains the URL contract to designers and editors faster than documentation. Keep one as an internal tool.
+- Don't ship it in the production image, or put it behind a setting. It's harmless, but every page load triggers about 35 renders.
+- The click-to-set focal point picker is the start of the focal point editor the design still lacks (see the smart crop entry). Saving the point to Blob metadata is the missing step.
+
 ## Follow-up: usage documentation
 
 **Answer:** user documentation now lives in `docs/`. `docs/api.md` covers starting the API, adding images, every URL option with curl examples, how `fit`, `crop` and focal points place the window, headers, caching, errors and configuration. `docs/bench.md` covers each bench mode and script. `README.md` is an overview with a quick start. Checking every claim against the code turned up one real gap (no ingestion path) and a few small errors.
@@ -20,6 +55,13 @@ Measured results from the pre-study, newest step first. Each entry states the se
 - **The accepted formats are six:** JPEG, PNG, GIF, WebP, TIFF and HEIF. BMP and SVG are recognised by the sniffer but refused by the loader allow-list. The first draft of the docs had BMP wrong; the code was right.
 - **Test images are only 768 px wide:** `w=800` on a Kodak image returns it at 768×512, because nothing upscales. The examples use `w=600`.
 - **The `--sharpen-search` help text** still described two variants after the third was added. Fixed.
+- **The port depends on how the API is started:**
+  - 5080 with `dotnet run` or F5 (`launchSettings.json`);
+  - 8080 in Docker (`ASPNETCORE_HTTP_PORTS` from the .NET base image);
+  - 8090 and 8091 in the compose stack;
+  - 5000 when the built exe or dll is run directly, because `launchSettings.json` is ignored. That also runs in Production mode with no `SourceDir`, so `/img` gives 404.
+
+  The docs now have a table.
 - **Every distinct width is a separate render and cache entry.** The docs recommend a small fixed set of `srcset` widths. The URL contract doesn't enforce one; whether the corporate service should is open.
 
 **For the corporate service:**
