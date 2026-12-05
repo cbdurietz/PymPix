@@ -2,6 +2,62 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Step 2: quality search and metric comparison
+
+**Answer:**
+- Searching each image for the smallest file that meets a target score saves 7–29% over the lowest fixed quality setting that meets the target on every image.
+- Bisection needs 4–5 encodes and lands within 0–5% of the best possible file.
+- Luma SSIM is a poor quality bar. DSSIM (multi-scale, in a Lab-like colour space) is a good, cheaper stand-in for SSIMULACRA2.
+
+Setup: `scripts/run-step2.ps1` in the bench image. Built-in encoders vips-jpeg, vips-webp (effort 6) and vips-avif (effort 4). Bisection over q 40–95, tolerance 3. Kodak (24 photos, 0.4 MP) and phone (8 photos downscaled to 1600 px, about 1.9 MP). Fixed-quality comparison against a sweep of every 2nd quality value. Raw data and full tables: `bench-out-step2/<set>/search-analysis.md`.
+
+**Search versus one fixed quality** (SSIMULACRA2 targets 60 / 70 / 80; saving = 1 − search total / fixed total):
+
+| Set | Encoder | Saving vs fixed meeting every image | Saving vs fixed meeting 90% | Search vs best possible |
+| --- | --- | --- | --- | --- |
+| Kodak | AVIF | 11% / 9% / 13% | 11% / 9% / 5% | 1.000–1.008 |
+| Kodak | JPEG | 16% / 11% / 10% | 9% / 5% / 10% | 1.003–1.010 |
+| Kodak | WebP | 21% / 29% / 20% | 17% / 15% / 8% | 1.003–1.018 |
+| Phone | AVIF | 7% / 16% / 21% | same (no image missed) | 1.004–1.030 |
+| Phone | JPEG | 10% / 12% / 21% | same | 1.005–1.016 |
+| Phone | WebP | 16% / 14% / 15% | same | 0.987–1.054 |
+
+- **The right quality varies a lot between images.** For SSIMULACRA2 70 on Kodak, the chosen JPEG quality ranged from q65 to q79 and WebP from q60 to q84. A fixed setting has to be set for the hardest image, so it wastes bytes on all the others. That's where the saving comes from.
+- **A 90% fixed setting saves less but misses the target on 1–2 of the 24 images.** The search guarantees every image.
+- **Bisection is near-optimal:** files are within 0–5% of the smallest passing file in the dense sweep, mostly under 2%. Values below 1.00 occur because the search can land on odd qualities that the sweep skipped. Tolerance 3 is a good default.
+
+**Choosing the format per image:** on photos AVIF won every image (32 of 32) under every metric and target. That's 17–20% smaller than WebP on Kodak and 25–35% on the phone set, and 21–41% smaller than JPEG. For photos, "always AVIF, then fall back for clients that can't take it" is enough. Choosing the format per image pays off for graphics (step 1), not for photos.
+
+**Metric comparison.** Files chosen by one metric, scored with SSIMULACRA2. A fair metric gives every format the same SSIMULACRA2 score at the same target.
+
+| Driving metric and target | Kodak median SSIMULACRA2: JPEG / WebP / AVIF | Kodak worst image | Phone median: JPEG / WebP / AVIF | Phone worst image |
+| --- | --- | ---: | --- | ---: |
+| Luma SSIM 0.95 | 80.2 / 75.0 / 75.2 | 67.6 | 72.6 / 70.7 / 72.5 | 61.9 |
+| Luma SSIM 0.97 | 86.0 / 83.1 / 82.0 | 79.5 | 84.3 / 83.1 / 82.2 | 78.0 |
+| DSSIM 0.0045 (≈ SSIMULACRA2 60) | 62.4 / 62.4 / 62.5 | 57.1 | 59.2 / 59.9 / 63.7 | 55.5 |
+| DSSIM 0.0025 (≈ 70) | 71.8 / 72.7 / 72.6 | 68.2 | 70.2 / 70.6 / 71.8 | 63.8 |
+| DSSIM 0.0011 (≈ 80) | 80.9 / 82.2 / 81.0 | 79.2 | 80.7 / 82.6 / 80.8 | 78.6 |
+| SSIMULACRA2 70 (reference) | 70.8 / 71.1 / 70.9 | 70.0 | 70.7 / 70.5 / 71.0 | 70.0 |
+
+- **Luma SSIM favours WebP and AVIF over JPEG.** At equal SSIM, JPEG files score about 5 SSIMULACRA2 points higher on Kodak, so an SSIM bar lets WebP and AVIF through at lower real quality. One SSIM threshold also maps to a wide quality range: at 0.95, images land anywhere from 62 to 80+. On top of that, SSIM 0.99 is unreachable for JPEG and WebP even at q95.
+- **DSSIM is close to format-neutral.** At each target, JPEG, WebP and AVIF land within about 1.5 points of each other on Kodak, and within about 4.5 points on the phone set at the lowest target. Its worst image lands 1–6 points below the SSIMULACRA2 equivalent, so it gives a looser guarantee than driving the search by SSIMULACRA2 itself.
+- **Calibration found** (photos): DSSIM 0.0045 ≈ SSIMULACRA2 60, 0.0025 ≈ 70, 0.0011 ≈ 80.
+- **For the corporate quality bar (Q5):** use DSSIM, not plain or luma SSIM. If a guarantee per image matters, add a margin, for example DSSIM 0.0020 for a "70" bar, or confirm the final file with SSIMULACRA2.
+
+**Cost.** Scoring, not encoding, dominates the search, because each probe runs an external scorer.
+
+| Set | Driving metric | Median search time per image and encoder |
+| --- | --- | --- |
+| Kodak (0.4 MP) | SSIM (in-process) | JPEG 0.23–0.32 s, WebP 0.5–0.8 s, AVIF 0.9–1.3 s |
+| Kodak | DSSIM (CLI) | JPEG 0.25–0.31 s, WebP 0.58–0.73 s, AVIF 0.86–1.18 s |
+| Kodak | SSIMULACRA2 (CLI) | JPEG 1.3 s, WebP 1.4–1.6 s, AVIF 1.6–2.0 s |
+| Phone (1.9 MP) | DSSIM (CLI) | JPEG 0.8–1.0 s, WebP 1.6–2.0 s, AVIF 1.9–2.9 s |
+| Phone | SSIMULACRA2 (CLI) | JPEG 4.7–5.0 s, WebP 5.1–6.4 s, AVIF 5.6–7.3 s |
+
+- With SSIMULACRA2, scoring takes about 1 s of every 1.3 s search for JPEG on Kodak. DSSIM cuts the search time to about a quarter for JPEG and about half for AVIF, where encoding itself is the larger share.
+- A search over all three formats for one 1.9 MP image takes about 5 s with DSSIM and about 17 s with SSIMULACRA2, so it belongs in background work (the queue design), not on the request path.
+- Step 4 should measure an in-process scorer. ssimulacra2 and dssim are both Rust libraries that a small native wrapper could call without subprocesses.
+
 ## Step 1 (continued): phone photos, graphics and recompressed product images
 
 Same setup as below. Raw data: `bench-out-phone/`, `bench-out-graphics/`, `bench-out-product/`. The graphics and product sets are only 3 images each, so read them as examples, not statistics.

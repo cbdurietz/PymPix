@@ -115,7 +115,7 @@ The steps are ordered by what carries over to the corporate service. Each step e
 5. **Azure, Front Door and caching** (optional). Least transferable part; covers the URL contract, format negotiation and cache keys.
 
 - [x] Step 1: processing core, benchmark tool, test set and baseline (results in `FINDINGS.md`)
-- [ ] Step 2: quality search and metric comparison
+- [x] Step 2: quality search and metric comparison (results in `FINDINGS.md`)
 - [ ] Step 3: edge cases and limits
 - [ ] Step 4: minimal API in Docker
 - [ ] Step 5 (optional): Container Apps behind Front Door, verify cache-key behavior
