@@ -98,7 +98,10 @@ Everything runs on one machine with Docker; only storage needs an Azure emulator
 - `tools/PymPix.Bench` measures output quality: bytes at a quality score, quality search, intake limits, memory, load and stripping.
 - `tools/PymPix.Benchmarks` (BenchmarkDotNet) measures how long the request path takes: intake, resize and crop, sharpening, the built-in encoders and the whole pipeline. Use it to compare timings before and after a change.
 
-The first run is in `FINDINGS.md`: encoding dominates request time. Palette PNG at libvips' maximum effort took 0.6 s for a small image and needs checking before PNG output is put on the request path.
+Results are in `FINDINGS.md`, from Windows and from the Linux container (`scripts/run-benchmarks-linux.ps1`):
+- Encoding dominates request time.
+- With one libvips thread, as deployed, a WebP render takes 70–110 ms. A 600×400 AVIF takes about 0.4 s, because AVIF is the only encoder that uses libvips' threads.
+- Palette PNG at libvips' maximum effort takes 0.6–0.7 s on colourful images, on both platforms. Try a lower effort before putting PNG output on the request path.
 
 **Configuration and repository conventions.** See Decisions for service configuration and line endings. `launchSettings.json` holds only the local launch profile; machine-specific settings go in user secrets or environment variables.
 

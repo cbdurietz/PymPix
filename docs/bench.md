@@ -167,6 +167,7 @@ Results go to `BenchmarkDotNet.Artifacts/results/` (Markdown, CSV and HTML; giti
 - **libvips' operation cache is switched off** (`Cache.Max = 0`) in every setup. Otherwise repeating an operation on the same input returns a cached result, and the benchmark measures a lookup.
 - **`Allocated` counts managed memory only.** The pixels live in libvips' native memory, which BenchmarkDotNet doesn't see. Peak memory comes from `PymPix.Bench --intake` and the step 4 load tests instead.
 - **libvips threads:** by default libvips uses one thread per core, as on a developer machine. `PYMPIX_VIPS_CONCURRENCY=1` matches the Docker image, where each request gets one thread. Expect longer single-request times and the same throughput.
+- **In the Linux container:** `./scripts/run-benchmarks-linux.ps1` runs everything in the .NET SDK image (4 CPUs), once with one libvips thread and once with the default, into `bench-out-benchmarks-linux/<run>/results/`. `-Filter '*Encode*'` runs one class, and `-Runs threads-1` runs one configuration. Each full run takes about 10 minutes.
 - **External tools aren't included** (mozjpeg, cwebp, avifenc, pngquant, SSIMULACRA2, DSSIM): their cost is mostly process start and file I/O, which `PymPix.Bench --overhead` measures.
 - The default job (3 warm-ups, 10 iterations) gives stable medians in minutes. `--job short` or `--job medium` on the command line replaces it.
 
@@ -179,6 +180,7 @@ Results go to `BenchmarkDotNet.Artifacts/results/` (Markdown, CSV and HTML; giti
 | `run-step3-memory.ps1` | Step 3 peak memory, one container per image and decode strategy. |
 | `run-step4-load.ps1` | Step 4 load experiments against fresh API containers. |
 | `run-step5.ps1` | Step 5 cache and edge measurements against the local stack (needs a fresh stack: `docker compose -f deploy/local/docker-compose.yml down -v`, then `up -d`). |
+| `run-benchmarks-linux.ps1` | The BenchmarkDotNet suite in the Linux .NET SDK image, with one libvips thread and with the default. |
 | `seed-azurite.ps1` | Uploads `images/kodak`, `phone`, `graphics` and `product` to Azurite's `sources` container. `-Sets kodak` uploads only some. |
 | `check-orientation-chrome.ps1` | Checks the orientation-only EXIF fallback for JPEG in headless Chrome or Edge. |
 | `check-webp-orientation-chrome.ps1` | Checks whether the browser applies EXIF orientation in WebP (it doesn't). |

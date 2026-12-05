@@ -5,12 +5,15 @@ Measured results from the pre-study, newest step first. Each entry states the se
 ## Follow-up: BenchmarkDotNet timings
 
 **Answer:** `tools/PymPix.Benchmarks` measures the code paths with BenchmarkDotNet (warm-up, 10 measured iterations, medians, managed allocations), so timings can be compared between commits.
-- The numbers confirm the earlier measurements: attention crop adds about 5 ms to a plain fit, entropy about 15 ms, and light sharpening 4–8 ms.
-- Intake costs 0.07–0.3 ms; request parsing and the cache key take under a microsecond.
-- One surprise: libvips' palette PNG took 0.6 s for a 600×400 image, about 4× what step 1 would predict.
+- With all cores, the numbers confirm the earlier measurements: attention crop adds about 5 ms to a plain fit, entropy about 15 ms, and light sharpening 4–8 ms.
+- Intake costs 0.06–0.3 ms; request parsing and the cache key take under a microsecond.
+- **In the Linux container with one libvips thread, as deployed:** a typical WebP request takes 70–110 ms, 1.4–2× the time with all cores.
+  - AVIF is hit hardest: 430 ms instead of 124 ms for a 600×400 image, because it's the only encoder that uses libvips' threads.
+  - JPEG, WebP and PNG encode in the same time either way.
+- Palette PNG takes 0.6–0.7 s for a 600×400 image on both Windows and Linux. That looked 4× too slow against step 1, but the test image explains most of it: kodim23 was the slowest of the 24 Kodak images in step 1 as well.
 
 Setup:
-- Windows, .NET 10, NetVips 3.2.0 (libvips 8.18.8), libvips using all cores (the Docker image uses one thread per request).
+- First run: Windows, .NET 10, NetVips 3.2.0 (libvips 8.18.8), libvips using all 16 cores. Linux runs: see "In the Linux container" below.
 - `dotnet run -c Release --project tools/PymPix.Benchmarks -- --filter '*'`: 35 cases, about 8 minutes.
 - Sources:
   - `kodak`: `images/kodak/kodim23.png`, 768×512 PNG.
@@ -44,8 +47,11 @@ Setup:
 | 13.0 | 43.3 | 85.0 | 271 | 605 |
 
 - **Compared with step 1:** Linux, 768×512, median over q40–95. Scaled to 61% of the pixels, step 1 predicts JPEG 15 ms, WebP 59 ms and AVIF 120 ms. JPEG matches, and WebP and AVIF are faster here, which fits libvips using more than one thread.
-  - **Palette PNG is the exception:** step 1 predicts about 144 ms, and it took 605 ms.
-  - `vips-png8` runs with libvips' slowest settings (`effort: 10`, `compression: 9`). Whether the gap is the platform (zlib build, threading), the image, or the quality setting isn't known yet.
+  - **Palette PNG looked like the exception:** scaled the same way, step 1's median predicts about 144 ms, and it took 605 ms.
+  - Most of the gap is the image, not the platform. Linux is just as slow (680–700 ms, below).
+  - In step 1's own data, kodim23 was the slowest of the 24 Kodak images for `vips-png8`: 513 ms at q80, against 117 ms for the fastest. libimagequant's time depends heavily on how colourful the image is, and the parrots are the most colourful.
+  - Step 1's 236 ms was a median over all images and qualities. Its q80 median was 302 ms.
+  - The settings haven't changed since step 1 (`effort: 10`, `compression: 9`, libvips' slowest). Lower effort is still untried.
 
 **The whole pipeline** (`ImagePipeline.Process`, as `/optimize` runs it without HTTP; browser Accept, so WebP; median ms):
 
@@ -64,10 +70,44 @@ Setup:
 - `ImageRequest.Parse`: 0.2 µs; the SHA-256 cache key: 0.7 µs.
 - Managed allocations are small: 10 KB per decode, 35–250 KB per pipeline call. BenchmarkDotNet doesn't see libvips' native memory, which holds the pixels; peak memory is in step 3 and step 4.
 
+**In the Linux container** (`scripts/run-benchmarks-linux.ps1`):
+- The same benchmarks run in the .NET 10 SDK image (Ubuntu, the same NetVips.Native libvips as the API image), limited to 4 CPUs like the step 4 load tests.
+- Two runs:
+  - one libvips thread (`PYMPIX_VIPS_CONCURRENCY=1`, as the API image sets `VIPS_CONCURRENCY=1`);
+  - libvips' default thread count. libvips counts the host's 8 cores, not the 4-CPU quota.
+- About 10 minutes per run. Raw output: `bench-out-benchmarks-linux/threads-1/` and `threads-all/` (not committed). Median ms throughout.
+
+| | Linux, 1 thread (deployed) | Linux, default threads | Windows, 16 cores |
+| --- | ---: | ---: | ---: |
+| **Resize, Kodak, 400×400:** fit / centre / focal / attention / entropy | 16.9 / 29.6 / 21.9 / 32.9 / 41.4 | 8.1 / 9.6 / 8.5 / 13.9 / 28.8 | 8.7 / 10.7 / 9.7 / 13.8 / 23.4 |
+| **Resize, 12 MP JPEG, 400×400:** fit / centre / focal / attention / entropy | 31.9 / 44.5 / 39.1 / 49.3 / 59.9 | 21.8 / 26.5 / 25.8 / 31.2 / 46.5 | 23.8 / 31.7 / 28.9 / 36.1 / 47.1 |
+| **Sharpen** off / light, Kodak to 400 px | 16.8 / 22.5 | 8.2 / 12.1 | 8.7 / 12.3 |
+| **Sharpen** off / light, 12 MP JPEG to 800 px | 70.5 / 88.4 | 27.6 / 38.2 | 31.1 / 39.6 |
+| **Encode** 600×400: JPEG / WebP / AVIF | 12.5 / 44.0 / 428 | 12.8 / 45.3 / 124 | 13.0 / 43.3 / 85 |
+| **Encode** 600×400: lossless WebP / palette PNG | 324 / 681 | 337 / 702 | 271 / 605 |
+| **Pipeline, Kodak:** `w=600` / `w=400&h=400` / SSIM search | 85 / 71 / 282 | 58 / 49 / 257 | 54 / 45 / 229 |
+| **Pipeline, 12 MP JPEG:** `w=600` / `w=400&h=400` / `w=1200&fmt=jpeg` / SSIM search | 112 / 90 / 220 / 329 | 82 / 66 / 109 / 297 | 75 / 65 / 115 / 266 |
+| **Intake:** Kodak / 12 MP JPEG | 0.058 / 0.113 | 0.062 / 0.115 | 0.067 / 0.32 |
+
+- **Linux with default threads is about as fast as Windows with 16 cores** for resizing and whole requests: within about 12%. Some steps are slower on Linux:
+  - lossless WebP and palette PNG, by 15–25%;
+  - entropy crop, by 23%;
+  - AVIF, by 45%: aom uses every core, and Linux had 4 CPUs against 16.
+- **Only AVIF among the encoders uses libvips' threads.** JPEG, WebP, lossless WebP and palette PNG take the same time with one thread or many, because libwebp, libjpeg and libimagequant encode on one thread here. AVIF goes from 124 to 428 ms with one thread. Under `VIPS_CONCURRENCY=1`, a 600×400 AVIF costs more than 0.4 s, another reason to keep AVIF off the request path.
+- **Decoding, resizing and sharpening do use threads,** so one thread roughly doubles them.
+  - Crops pay most: with one thread, `fill` with a centre crop costs 12.6 ms more than `fit` on Kodak, against 1.5 ms with threads. Attention costs 16 ms more and entropy 24.5 ms more.
+  - A focal point stays the cheapest fill: +5 ms.
+- **Per request in the deployed setting:**
+  - a WebP at 600 px takes 85 ms from the Kodak PNG and 112 ms from a 12 MP JPEG;
+  - a 1200 px JPEG from a 12 MP JPEG takes 220 ms, mostly decode and resize at that size;
+  - an SSIM quality search takes 280–330 ms.
+- **These are single-request latencies.** Step 4 found that throughput under load doesn't change with `VIPS_CONCURRENCY=1`, because concurrent requests already fill the CPUs. One thread trades latency per request for less contention, not capacity.
+- Intake on the 12 MP JPEG is 3× faster on Linux (0.11 against 0.32 ms). It's still negligible.
+
 **For the corporate service:**
-- Keep a BenchmarkDotNet project for the request path and run it before and after changes to encoders, settings or libvips versions. It catches regressions that a load test would only show as noise.
-- Look at palette PNG before relying on it: measure `vips-png8` in the Linux image, and try lower `effort`. If it really takes 0.6 s for a small image, PNG output belongs off the request path, like AVIF.
-- Run the benchmarks in the container with `PYMPIX_VIPS_CONCURRENCY=1` to get numbers for the deployed setup. These were measured on Windows with all cores.
+- Keep a BenchmarkDotNet project for the request path and run it before and after changes to encoders, settings or libvips versions. It catches regressions that a load test would only show as noise. Run it in the Linux image with one libvips thread for numbers that match production.
+- With one thread per request, plan on about 0.1 s per WebP render from a phone photo, and 0.4 s or more for AVIF. That supports rendering AVIF in the background.
+- Try palette PNG at lower `effort` before relying on it: it takes 0.6–0.7 s on colourful images at the current setting, on both platforms. For photos it's the wrong format anyway, and for flat graphics it's much faster (step 1).
 
 ## Follow-up: demo page
 
