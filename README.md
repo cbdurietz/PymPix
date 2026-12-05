@@ -8,10 +8,11 @@ Private pre-study of an image optimization service in C# with NetVips. Design: [
 | --- | --- |
 | `src/PymPix.Core` | Intake and limits, normalization (EXIF rotation, ICC to sRGB), resizing, encoders (built-in libvips and external tools), metrics (SSIM, DSSIM, SSIMULACRA2), quality search |
 | `src/PymPix.Api` | Minimal API: `POST /optimize`, `GET /img/{path}`, `/info`, `/stats` |
-| `tools/PymPix.Bench` | Benchmarks and load tests for steps 1–4 (`--help` lists the modes) |
-| `tests/PymPix.Core.Tests` | xUnit v3 tests |
-| `Dockerfile.bench` | Linux image with mozjpeg, cwebp, avifenc, pngquant, oxipng, ssimulacra2_rs and dssim |
-| `Dockerfile.api` | The API: Ubuntu with the same tools (default), or chiseled with built-in encoders only (`--target api-chiseled`) |
+| `tools/PymPix.Bench` | Benchmarks and load tests for steps 1–4 and the jpegtran follow-up (`--help` lists the modes) |
+| `tests/PymPix.Core.Tests` | xUnit v3 tests for the processing core |
+| `tests/PymPix.Api.Tests` | xUnit v3 tests for the API's "never larger than the original" guardrail |
+| `Dockerfile.bench` | Linux image with mozjpeg, cwebp, avifenc, pngquant, oxipng, ssimulacra2_rs, dssim and two jpegtran builds (mozjpeg and libjpeg-turbo) |
+| `Dockerfile.api` | The API: Ubuntu with the same tools and libjpeg-turbo's jpegtran (default), or chiseled with built-in encoders only (`--target api-chiseled`) |
 | `deploy/local/` | Step 5 stack: Azurite, the API and an nginx edge standing in for Front Door |
 | `scripts/` | One script per measured step |
 
@@ -30,12 +31,16 @@ docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-linux:/out" p
 
 # Rebuild a summary with other targets, without rerunning
 dotnet run --project tools/PymPix.Bench -- --summarize bench-out-linux/results.csv --targets 70,80,90
+
+# Lossless JPEG stripping with jpegtran (follow-up); --strip-source adds synthetic files in all 8 orientations
+docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-strip:/out" pympix-bench --strip --images /images/phone --out /out
 ```
 
 ## API
 
 ```powershell
-docker build -f Dockerfile.api -t pympix-api .
+docker build -f Dockerfile.api -t pympix-api .                                        # 695 MB, all tools
+docker build -f Dockerfile.api --target api-chiseled -t pympix-api-chiseled .         # 216 MB, libvips only
 docker run --rm -p 8080:8080 -v "${PWD}/images:/images:ro" -e PymPix__SourceDir=/images pympix-api
 
 curl.exe -o out.webp --data-binary "@photo.jpg" "http://localhost:8080/optimize?w=1600&fmt=webp"
@@ -55,7 +60,7 @@ Without Docker: `dotnet run --project src/PymPix.Api` (or F5) starts on http://l
 
 Azurite's development connection string is public, so it isn't a secret; production should use a managed identity rather than a connection string.
 
-Query options: `w` (max width), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings come from environment variables: `PymPix__MaxJobs`, `PymPix__MaxQueue`, `PymPix__EnableAvif`, `PymPix__VipsConcurrency`, `PymPix__SourceDir`.
+Query options: `w` (max width), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`; it must write the negotiated format, so pair it with `fmt=webp` or a WebP `Accept` header, or get 400 "Encoder mismatch"). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings, in any layer above: `SourceDir`, `MaxJobs`, `MaxQueue`, `EnableAvif`, `VipsConcurrency`, `VipsCacheMax`, `BlobConnectionString`, `SourceContainer`, `CacheContainer`, `CacheMaxAgeSeconds`, `CollapseRequests` (see `src/PymPix.Api/ApiOptions.cs`).
 
 ### Local stack with Blob cache and edge (step 5)
 
@@ -68,3 +73,7 @@ docker compose -f deploy/local/docker-compose.yml up -d
 API on 8090 (8091 without request collapsing); edges on 8081 (URL key), 8082 (Vary honoured) and 8083 (normalised key with outage fallback). `/img` responses carry `X-PymPix-Cache` (hit, miss, shared) and the edge adds `X-Edge-Cache`.
 
 External tools are found on PATH; `PYMPIX_TOOL_<NAME>` (for example `PYMPIX_TOOL_CJPEG`) overrides one.
+
+## Line endings
+
+`.gitattributes` stores LF in the repository and gives Windows working copies CRLF; `Dockerfile*` and `deploy/**` are always LF because they run in Linux containers. `.editorconfig` tells editors the same. Write new files through the editor or `[IO.File]::WriteAllText` with explicit endings rather than PowerShell here-strings, which mix them.
