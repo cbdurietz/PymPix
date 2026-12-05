@@ -136,7 +136,7 @@ public class EncodeBenchmarks
         (_encoder, _quality) = Encoder switch
         {
             "vips-jpeg" => ((IImageEncoder)new VipsJpegEncoder(), 80),
-            "vips-webp" => (new VipsWebpEncoder(), 80),
+            "vips-webp" => (new VipsWebpEncoder(), 84),
             "vips-avif" => (new VipsAvifEncoder(), 60),
             "vips-png8" => (new VipsPngPaletteEncoder(), 80),
             "vips-webp-lossless" => (new VipsWebpLosslessEncoder(), 100),

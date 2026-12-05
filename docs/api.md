@@ -189,8 +189,8 @@ An explicit `fmt` ignores the Accept header, so the response has no `Vary: Accep
 #### Let quality search pick the quality
 
 ```powershell
-# The smallest WebP whose DSSIM against the resized image is at most 0.0025
-curl.exe -o out.webp "http://localhost:8080/img/kodak/kodim01.png?w=600&fmt=webp&target=0.0025&metric=dssim"
+# The smallest WebP whose DSSIM against the resized image is at most 0.0018 (meets the quality bar)
+curl.exe -o out.webp "http://localhost:8080/img/kodak/kodim01.png?w=600&fmt=webp&target=0.0018&metric=dssim"
 
 # The same with SSIMULACRA2 (higher is better; 80 is about "high quality")
 curl.exe -o out.webp "http://localhost:8080/img/kodak/kodim01.png?w=600&fmt=webp&target=80&metric=ssimulacra2"
@@ -236,7 +236,7 @@ X-PymPix-Cache: off
 X-PymPix-Encoder: vips-webp
 X-PymPix-Size: 600x400
 X-PymPix-Encodes: 1
-X-PymPix-Quality: 80
+X-PymPix-Quality: 84
 ```
 
 ### URL options
@@ -250,9 +250,9 @@ All options are optional. Without any, the image is re-encoded at its own size i
 | `crop` | `attention` or `smart` (default), `entropy`, `centre` or `center` | Where `fill` places its window when there's no focal point. See [below](#crop). |
 | `fp` | `x,y`, each 0–1 | Focal point for `fill`, as fractions of the displayed image. Overrides `crop` and any [stored focal point](#focal-points). See [below](#focal-point-fp). |
 | `fmt` | `auto` (default), `jpeg` or `jpg`, `webp`, `png`, `avif` | Output format. `auto` picks from the Accept header: AVIF (only if `EnableAvif` is on), then WebP, then PNG for images with transparency or JPEG for the rest. |
-| `q` | 1–100 | Fixed encoder quality. Default: 80 for JPEG, WebP and PNG (palette quality), 60 for AVIF. Ignored by lossless encoders. |
+| `q` | 1–100 | Fixed encoder quality. Defaults: WebP 84, JPEG 80, AVIF 60, the lowest that met the quality bar (SSIMULACRA2 70) on every test photo; PNG 80 (palette quality). Ignored by lossless encoders. |
 | `target` | number | Quality search: the smallest file that meets this score. Overrides `q`. |
-| `metric` | `dssim` (default), `ssimulacra2`, `ssim` | The score `target` refers to. DSSIM: lower is better (0.0025 is a good start). SSIMULACRA2: higher is better (70–90). SSIM: higher is better (0.95–0.99). |
+| `metric` | `dssim` (default), `ssimulacra2`, `ssim` | The score `target` refers to. DSSIM: lower is better (0.0018 met the quality bar on every test photo; at 0.0025 about a fifth fell below it). SSIMULACRA2: higher is better (70–90). SSIM: higher is better (0.95–0.99). |
 | `encoder` | a name from `/info` | Use this encoder instead of the default for the format: `vips-jpeg`, `mozjpeg`, `vips-webp`, `cwebp`, `vips-avif`, `avifenc`, `vips-png8`, `pngquant+oxipng`, `vips-png`, `oxipng`, `vips-webp-lossless`. It must write the chosen format. |
 
 ### How `fit` and `crop` work

@@ -96,6 +96,9 @@ internal sealed record BenchOptions
     /// <summary>Palette PNG at several quantisation efforts and zlib levels: time, bytes, score.</summary>
     public bool PngEffort { get; init; }
 
+    /// <summary>Fixed-quality sweeps on images as the API serves them, to choose the quality per format.</summary>
+    public bool QualityBar { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -154,6 +157,9 @@ internal sealed record BenchOptions
         Encoder settings:
           --png-effort          Palette PNG (q80) at quantisation effort 1, 3, 5, 7 and 10 and zlib level 6 and 9, each
                                 image at its own size and at 600 px: encode time, bytes and score against the input
+          --quality-bar         Each image through the request path (resize, light sharpening) at its own size (up to
+                                1600 px), 1600, 1200 and 600 px; JPEG and WebP q56-94, AVIF q36-80, scored with
+                                SSIMULACRA2, DSSIM and SSIM against the encoder's input
 
         Analysis:
           PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
@@ -212,6 +218,7 @@ internal sealed record BenchOptions
                     case "--sharpen": options = options with { Sharpen = true }; break;
                     case "--sharpen-search": options = options with { SharpenSearch = true }; break;
                     case "--png-effort": options = options with { PngEffort = true }; break;
+                    case "--quality-bar": options = options with { QualityBar = true }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }

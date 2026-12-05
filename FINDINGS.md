@@ -2,6 +2,73 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: quality bar
+
+**Answer:** The quality bar is SSIMULACRA2 70 ("high") on every image, and the API's default qualities now meet it.
+- The lowest fixed qualities that reached 70 on every photo at every served size are JPEG q80, WebP q84 and AVIF q60.
+- JPEG and AVIF already used those values. WebP rises from q80 to q84, which costs 21% more bytes. At q80, 5 of 69 cases fell below 70 (worst 67.9).
+- Quality search pays for itself: at the same bar, it would save a median 19% (JPEG), 31% (WebP) and 15% (AVIF) against the fixed qualities.
+- Background search should use DSSIM 0.0018, not the 0.0025 step 2 calibrated. 0.0018 never let an image below 70; at 0.0025, 16–28% fell below.
+
+Setup:
+- `PymPix.Bench --quality-bar`, the built-in libvips encoders.
+- Each image went through the request path: gamma-space resize, then light sharpening.
+- Sizes:
+  - each image at its own size when it's at most 1600 px wide;
+  - also 1600, 1200 and 600 px wide, skipping sizes that would upscale or repeat.
+- Images and cases:
+  - the 24 Kodak photos (own size, and 600 px for the 18 landscapes);
+  - the 3 product shots (own size);
+  - 8 phone photos (1600, 1200 and 600 px);
+  - 69 cases per encoder in all.
+- Qualities: JPEG and WebP q56–94, AVIF q36–80, in steps of 2. 4,347 encodes.
+- Scored with SSIMULACRA2, DSSIM and SSIM against the encoder's input, as quality search does.
+- Raw data: `bench-out-quality-bar/kodak/quality-bar.csv` and `bench-out-quality-bar/phone/quality-bar.csv`.
+
+**Lowest quality that reaches 70, per case** (median / highest), and the worst score at the new default:
+
+| Images | n | JPEG | WebP | AVIF | Worst at JPEG q80 / WebP q84 / AVIF q60 |
+| --- | ---: | --- | --- | --- | --- |
+| Kodak, own size | 24 | q74 / q78 | q76 / q84 | q58 / q60 | 72.2 / 73.9 / 70.9 |
+| Kodak, 600 px | 18 | q74 / q80 | q76 / q82 | q58 / q60 | 71.2 / 74.4 / 70.7 |
+| Phone, 1600 px | 8 | q68 / q74 | q78 / q82 | q52 / q56 | 74.8 / 72.7 / 72.0 |
+| Phone, 1200 px | 8 | q68 / q76 | q76 / q80 | q51 / q56 | 73.3 / 74.5 / 74.2 |
+| Phone, 600 px | 8 | q68 / q78 | q69 / q76 | q52 / q56 | 72.6 / 77.0 / 74.3 |
+| Product shots, own size | 3 | q68 / q74 | q64 / q66 | q48 / q50 | 74.4 / 82.5 / 76.6 |
+
+- **Kodak sets the defaults.** Its detailed, noisy scans need the highest qualities. The phone photos and product shots reach 70 several steps lower.
+- **WebP at q80 missed the bar on 5 cases:** 2 Kodak at their own size, 1 at 600 px and 2 phone photos at 1600 px. The worst was 67.9. At q84, the worst is 72.7.
+- **q84 against q80 costs 21% in WebP bytes.** That's the median per case; the range is 14–50%, and the total over all cases is also 21%.
+- **Step 2 on the stored originals** pointed to the same values: JPEG q78, WebP q84, AVIF q60. Resizing and sharpening move JPEG by one step and leave the others alone.
+
+**What quality search would save** at the same bar: bytes at the lowest passing quality against bytes at the fixed default, per case.
+
+| | JPEG | WebP | AVIF |
+| --- | ---: | ---: | ---: |
+| Median saving | 19% | 31% | 15% |
+| Mean saving | 22% | 30% | 18% |
+
+This is the grid's best case. A bisection with tolerance 3 lands within 0–5% of it (step 2).
+
+**Why 70 and not 80:** reaching 80 instead of 70 takes a median 66% more bytes per case for JPEG, 56% for WebP and 64% for AVIF (each case's smallest passing file at either bar).
+
+**DSSIM target for the search.** For each case: the lowest quality whose DSSIM is at or below the target, then its SSIMULACRA2 score.
+
+| DSSIM target | Below 70: JPEG / WebP / AVIF | Worst SSIMULACRA2 |
+| --- | --- | ---: |
+| 0.0015 | 0 / 0 / 0 of 69 | 73.6 |
+| 0.0018 | 0 / 0 / 0 of 69 | 70.4 |
+| 0.0020 | 3 / 2 / 2 of 69 | 68.2 |
+| 0.0025 | 19 / 11 / 17 of 69 | 63.2 |
+
+- Step 2 calibrated 0.0025 ≈ 70 by the median. That's right for a typical image but far too loose for a bar every image must meet.
+- Step 2 also suggested 0.0020 as a margin. That still lets 3–4% through, down to 68.2.
+- The smallest DSSIM of any encode scoring below 70 was 0.00182, so 0.0018 is the loosest target that held. It has no margin to spare: on new kinds of images, confirm the chosen file with SSIMULACRA2, or use 0.0015.
+
+**Not covered:**
+- **Palette PNG** stays at q80. Its quality is libimagequant's, and it serves flat graphics, where SSIMULACRA2 against a photo bar means little.
+- **Graphics and screenshots** weren't in the sweep. Whether the photo defaults meet the bar on them is untested; graphics with transparency go to palette PNG anyway.
+
 ## Follow-up: palette PNG effort
 
 **Answer:** libvips' palette PNG now uses quantisation effort 7 (libvips' default) instead of 10, its slowest.

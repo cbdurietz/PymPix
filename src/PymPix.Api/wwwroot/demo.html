@@ -113,13 +113,13 @@
 
 <section id="q">
   <h2>Fixed quality: <code>q</code></h2>
-  <p>Lower quality means fewer bytes and more compression artefacts. The small box under each picture is the centre of the image enlarged 3× with hard pixel edges, where blocking, smearing and ringing show first. Default: 80 (60 for AVIF).</p>
+  <p>Lower quality means fewer bytes and more compression artefacts. The small box under each picture is the centre of the image enlarged 3× with hard pixel edges, where blocking, smearing and ringing show first. Defaults: WebP 84, JPEG 80, AVIF 60, chosen to meet the quality bar (SSIMULACRA2 70) on every photo.</p>
   <div class="grid" data-set="q"></div>
 </section>
 
 <section id="search">
   <h2>Quality search: <code>target</code> and <code>metric</code></h2>
-  <p>Instead of a fixed quality, the API encodes several times and keeps the smallest file whose score against the resized image meets the target. The response says which quality it chose and the score it reached. Each one takes noticeably longer than a fixed quality.</p>
+  <p>Instead of a fixed quality, the API encodes several times and keeps the smallest file whose score against the resized image meets the target. The response says which quality it chose and the score it reached. Each one takes noticeably longer than a fixed quality. The middle targets (DSSIM 0.0018, SSIMULACRA2 70) are the quality bar.</p>
   <p class="muted" id="metricnote"></p>
   <div class="grid" data-set="search"></div>
 </section>
@@ -140,8 +140,8 @@
     <label>crop <select data-p="crop"><option></option><option>attention</option><option>entropy</option><option>centre</option></select></label>
     <label>fp (x,y) <input data-p="fp" type="text" placeholder="0.5,0.4"></label>
     <label>fmt <select data-p="fmt"><option></option><option>jpeg</option><option>webp</option><option>png</option><option>avif</option></select></label>
-    <label>q <input data-p="q" type="text" inputmode="numeric" placeholder="80"></label>
-    <label>target <input data-p="target" type="text" placeholder="0.0025"></label>
+    <label>q <input data-p="q" type="text" inputmode="numeric" placeholder="84"></label>
+    <label>target <input data-p="target" type="text" placeholder="0.0018"></label>
     <label>metric <select data-p="metric" id="playmetric"><option></option></select></label>
     <label>encoder <select data-p="encoder" id="playencoder"><option></option></select></label>
   </div>
@@ -320,14 +320,14 @@ const sets = {
     { qs: "w=400&fmt=avif", bar: true, text: "<code>avif</code>: usually the smallest, but slow to encode." },
     { qs: "w=400&fmt=png", bar: true, text: "<code>png</code>: a palette PNG. Meant for graphics and transparency; large for photos." },
   ],
-  q: () => [10, 40, 80, 95].map(q => ({
+  q: () => [10, 40, 84, 95].map(q => ({
     qs: `w=400&fmt=webp&q=${q}`, zoom: true, bar: true,
-    text: { 10: "q=10: blurry and blotchy.", 40: "q=40: fine at a glance, smeared up close.", 80: "q=80: the default.", 95: "q=95: close to lossless, and much larger." }[q],
+    text: { 10: "q=10: blurry and blotchy.", 40: "q=40: fine at a glance, smeared up close.", 84: "q=84: the default for WebP.", 95: "q=95: close to lossless, and much larger." }[q],
   })),
   search: () => {
     const m = pickMetric();
     if (!m) return [];
-    const targets = { dssim: [0.01, 0.0025, 0.001], ssimulacra2: [60, 80, 90], ssim: [0.9, 0.95, 0.98] }[m];
+    const targets = { dssim: [0.01, 0.0018, 0.001], ssimulacra2: [60, 70, 90], ssim: [0.9, 0.95, 0.98] }[m];
     const better = m === "dssim" ? "lower is stricter" : "higher is stricter";
     return targets.map(t => ({
       qs: `w=400&fmt=webp&target=${t}&metric=${m}`, bar: true,

@@ -47,11 +47,14 @@ public sealed class ImagePipeline
         [OutputFormat.Png] = "vips-png8",
     };
 
-    // Placeholders until a quality bar is chosen; a search target replaces them.
+    // Quality bar: SSIMULACRA2 70 on every image (design decision). These are the lowest fixed qualities that
+    // reached it on every photo at every served size, after resize and light sharpening (FINDINGS, quality bar).
+    // PNG is palette quality: the bar wasn't applied to it, because palette PNG is for flat graphics.
+    // A search target (target=, metric=) replaces them per request.
     private static readonly Dictionary<OutputFormat, int> DefaultQuality = new()
     {
         [OutputFormat.Jpeg] = 80,
-        [OutputFormat.WebP] = 80,
+        [OutputFormat.WebP] = 84,
         [OutputFormat.Avif] = 60,
         [OutputFormat.Png] = 80,
     };

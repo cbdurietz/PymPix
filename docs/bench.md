@@ -147,6 +147,17 @@ docker run --rm -e VIPS_CONCURRENCY=1 -v "${PWD}/images:/images:ro" -v "${PWD}/b
 - Writes `png-effort.csv` with the median time of 3 encodes, the bytes, and the score against the input (SSIMULACRA2, or SSIM with `--no-ssimulacra2`).
 - It's the basis for the encoder's effort 7.
 
+### Quality bar
+
+```powershell
+docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-quality-bar:/out" pympix-bench --quality-bar --images /images/kodak,/images/product --out /out
+```
+
+- Sends each image through the request path (gamma-space resize, light sharpening) at its own size if that's at most 1600 px wide, and at 1600, 1200 and 600 px. Sizes that would upscale or repeat are skipped.
+- Encodes JPEG and WebP at q56–94 and AVIF at q36–80, in steps of 2, with the built-in libvips encoders.
+- Writes `quality-bar.csv` with the bytes and the SSIMULACRA2, DSSIM and SSIM scores against the encoder's input, that is, the resized and sharpened image.
+- It's the basis for the API's default qualities and the DSSIM target for quality search.
+
 ## Timing benchmarks (BenchmarkDotNet)
 
 `tools/PymPix.Benchmarks` measures how long code paths take and how much they allocate, with BenchmarkDotNet's warm-up and statistics. `PymPix.Bench` answers "how many bytes at what quality"; this project answers "how fast is it", in a form you can compare between commits.
