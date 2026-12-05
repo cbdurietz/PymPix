@@ -94,6 +94,12 @@ Everything runs on one machine with Docker; only storage needs an Azure emulator
 
 **Running it.** `README.md` has a quick start; `docs/api.md` covers starting the API (Docker, chiseled or `dotnet run`), adding images, every option, configuration and the local Azurite and edge stack. The port depends on how the API is started (5080 with `dotnet run`, 8080 in Docker); `docs/api.md` has the table. `/demo.html` (`src/PymPix.Api/wwwroot`, served by the API with static files) renders one image with each URL option side by side, and lets you set a focal point by clicking. It's a pre-study tool: the corporate service should keep it out of the production image or behind a setting. Its focal point picker is a starting point for the focal point editor (see the `fill` crop decision).
 
+**Measuring.** Two tools, described in `docs/bench.md`:
+- `tools/PymPix.Bench` measures output quality: bytes at a quality score, quality search, intake limits, memory, load and stripping.
+- `tools/PymPix.Benchmarks` (BenchmarkDotNet) measures how long the request path takes: intake, resize and crop, sharpening, the built-in encoders and the whole pipeline. Use it to compare timings before and after a change.
+
+The first run is in `FINDINGS.md`: encoding dominates request time. Palette PNG at libvips' maximum effort took 0.6 s for a small image and needs checking before PNG output is put on the request path.
+
 **Configuration and repository conventions.** See Decisions for service configuration and line endings. `launchSettings.json` holds only the local launch profile; machine-specific settings go in user secrets or environment variables.
 
 **Test image set.** This matters more than the tooling. Include:

@@ -2,6 +2,73 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: BenchmarkDotNet timings
+
+**Answer:** `tools/PymPix.Benchmarks` measures the code paths with BenchmarkDotNet (warm-up, 10 measured iterations, medians, managed allocations), so timings can be compared between commits.
+- The numbers confirm the earlier measurements: attention crop adds about 5 ms to a plain fit, entropy about 15 ms, and light sharpening 4–8 ms.
+- Intake costs 0.07–0.3 ms; request parsing and the cache key take under a microsecond.
+- One surprise: libvips' palette PNG took 0.6 s for a 600×400 image, about 4× what step 1 would predict.
+
+Setup:
+- Windows, .NET 10, NetVips 3.2.0 (libvips 8.18.8), libvips using all cores (the Docker image uses one thread per request).
+- `dotnet run -c Release --project tools/PymPix.Benchmarks -- --filter '*'`: 35 cases, about 8 minutes.
+- Sources:
+  - `kodak`: `images/kodak/kodim23.png`, 768×512 PNG.
+  - `phone`: the same picture enlarged to 4032×3024 and saved as a q90 JPEG in memory, so JPEG shrink-on-load is measured.
+- libvips' operation cache is off (`Cache.Max = 0`). With it on, repeating an operation on the same input returns the cached result, and the benchmark would measure a lookup.
+- Raw output: `BenchmarkDotNet.Artifacts/results/` (not committed).
+
+**Resize into a 400×400 box** (`ImageDecoder.Decode`, unsharpened, median ms):
+
+| Source | fit | fill, centre | fill, focal point | fill, attention | fill, entropy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kodak PNG, 768×512 | 8.7 | 10.7 | 9.7 | 13.8 | 23.4 |
+| 12 MP JPEG | 23.8 | 31.7 | 28.9 | 36.1 | 47.1 |
+
+- A focal point crop costs about as much as `fit` (+1 to +5 ms): there's no image analysis. That was assumed in the smart crop entry but not measured until now.
+- The 12 MP JPEG decodes into a 400 px box in 24 ms, only about 3× the time of a 0.4 MP PNG for 30× the pixels. That's shrink-on-load at work.
+
+**Sharpening** (decode plus sharpen; the phone photo to 800 px, Kodak to 400 px; median ms):
+
+| Source | off | light (m2 1) | libvips default (m2 3) |
+| --- | ---: | ---: | ---: |
+| Kodak | 8.7 | 12.3 | 13.5 |
+| 12 MP JPEG | 31.1 | 39.6 | 39.9 |
+
+- Light and default cost the same. The strength changes the bytes (light sharpening entry), not the time.
+
+**Built-in encoders** (decoded 600×400 image in memory, the API's default quality, median ms):
+
+| vips-jpeg q80 | vips-webp q80 | vips-avif q60 | vips-webp-lossless | vips-png8 q80 |
+| ---: | ---: | ---: | ---: | ---: |
+| 13.0 | 43.3 | 85.0 | 271 | 605 |
+
+- **Compared with step 1:** Linux, 768×512, median over q40–95. Scaled to 61% of the pixels, step 1 predicts JPEG 15 ms, WebP 59 ms and AVIF 120 ms. JPEG matches, and WebP and AVIF are faster here, which fits libvips using more than one thread.
+  - **Palette PNG is the exception:** step 1 predicts about 144 ms, and it took 605 ms.
+  - `vips-png8` runs with libvips' slowest settings (`effort: 10`, `compression: 9`). Whether the gap is the platform (zlib build, threading), the image, or the quality setting isn't known yet.
+
+**The whole pipeline** (`ImagePipeline.Process`, as `/optimize` runs it without HTTP; browser Accept, so WebP; median ms):
+
+| Request | Kodak PNG | 12 MP JPEG |
+| --- | ---: | ---: |
+| `w=600` | 54 | 75 |
+| `w=400&h=400` (attention crop) | 45 | 65 |
+| `w=1200&fmt=jpeg` | 30 (no resize: 768 px) | 115 |
+| `w=600&fmt=webp&target=0.95&metric=ssim` | 229 | 266 |
+
+- Encoding dominates. A WebP request is about 10 ms of decode and resize plus about 40 ms of encode, so the encoder setting matters more than anything else in the request path.
+- An SSIM quality search costs 3.5–4× a fixed-quality request (4–5 encodes plus scoring, while decode is paid once). Step 4 measured about 7× in throughput under load, with DSSIM, which runs as a separate process per probe. SSIM here runs in-process.
+
+**Other:**
+- `ImageIntake.Check`: 0.07 ms (PNG) and 0.32 ms (12 MP JPEG), all of it header parsing. `FormatSniffer.Detect` is too fast to measure.
+- `ImageRequest.Parse`: 0.2 µs; the SHA-256 cache key: 0.7 µs.
+- Managed allocations are small: 10 KB per decode, 35–250 KB per pipeline call. BenchmarkDotNet doesn't see libvips' native memory, which holds the pixels; peak memory is in step 3 and step 4.
+
+**For the corporate service:**
+- Keep a BenchmarkDotNet project for the request path and run it before and after changes to encoders, settings or libvips versions. It catches regressions that a load test would only show as noise.
+- Look at palette PNG before relying on it: measure `vips-png8` in the Linux image, and try lower `effort`. If it really takes 0.6 s for a small image, PNG output belongs off the request path, like AVIF.
+- Run the benchmarks in the container with `PYMPIX_VIPS_CONCURRENCY=1` to get numbers for the deployed setup. These were measured on Windows with all cores.
+
 ## Follow-up: demo page
 
 **Answer:** the API now serves `/demo.html`, a page that renders one source image with each URL option side by side. Each picture shows its URL and the size, bytes, encoder, quality and render time from the response headers. Seeing the options beats reading about them: a box drawn around `fit` results, crop windows in tall and wide boxes, a focal point you click, byte bars across formats, and a 3× zoom on quality artefacts. Building it needed one change to the API: static files.
