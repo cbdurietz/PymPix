@@ -67,6 +67,8 @@ Only cache misses reach the image API; slow work such as AVIF variants goes thro
 
 When no format is requested, the service picks one from the browser's `Accept` header: AVIF first, then WebP, then JPEG (or PNG for images with transparency). An explicit format parameter always wins.
 
+AVIF comes first once background generation exists; until then WebP comes first (`EnableAvif` off, see Decisions).
+
 - **Caching:** The same URL returns different bytes per browser. Normalize the negotiated format into the cache key (for example `photo-800.avif`) rather than relying on `Vary: Accept`, and test how Front Door handles it. Step 5 confirmed this locally: a URL-only key served WebP to clients without WebP support, and honouring Vary turned every request into a miss. Whether Front Door can key on an Accept class is still unverified.
 - **AVIF cost:** AVIF encodes much slower than WebP. Generate AVIF variants in the background and serve WebP until they are ready.
 - **Off-site images:** Social previews (`og:image`) and email images stay JPEG or PNG, because some crawlers and mail clients handle WebP and AVIF poorly. Templates set this explicitly.
