@@ -53,6 +53,9 @@ var limiter = app.Services.GetRequiredService<JobLimiter>();
 var images = app.Services.GetService<ImageService>();
 const double MB = 1024 * 1024;
 
+// wwwroot/demo.html: a page that shows what each URL option does, using /img on this API.
+app.UseStaticFiles();
+
 app.MapGet("/healthz", () => "ok");
 
 app.MapGet("/info", () => new

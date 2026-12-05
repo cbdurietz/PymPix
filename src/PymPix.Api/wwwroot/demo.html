@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PymPix: what the URL options do</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --fg: #1d1d1b; --muted: #66665f; --card: #ffffff; --line: #dcdcd6;
+    --accent: #2f6fd6; --box: #d6532f; --code: #efefea; --bar: #2f6fd6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --fg: #e9e9e4; --muted: #9b9b93; --card: #1f1f1d; --line: #34342f;
+      --accent: #6aa0ff; --box: #ff8a63; --code: #2a2a27; --bar: #6aa0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header, section { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+  header { padding-top: 32px; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 40px 0 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+  p { margin: 6px 0; max-width: 80ch; }
+  .muted { color: var(--muted); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  a { color: var(--accent); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+  input, select, button { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+  input[type=text] { min-width: 18ch; }
+  button { cursor: pointer; background: var(--accent); color: #fff; border-color: var(--accent); }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 12px 0 0; font-size: 14px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 14px; align-items: flex-start; }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-width: 100%; }
+  figcaption { margin-top: 8px; max-width: 46ch; font-size: 14px; }
+  figcaption p { margin: 4px 0; }
+  .stats { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .frame { position: relative; outline: 2px dashed var(--box); outline-offset: 0; background: repeating-conic-gradient(var(--code) 0 25%, transparent 0 50%) 0 0 / 16px 16px; overflow: hidden; }
+  .frame img { display: block; max-width: none; }
+  .natural img { display: block; max-width: 100%; height: auto; }
+  .zoom { width: 200px; height: 130px; overflow: hidden; position: relative; margin-top: 8px; border: 1px solid var(--line); }
+  .zoom img { position: absolute; image-rendering: pixelated; max-width: none; }
+  .bytes { height: 6px; background: var(--bar); border-radius: 3px; margin-top: 4px; }
+  .error { color: var(--box); }
+  .problem { white-space: pre-wrap; background: var(--code); padding: 8px; border-radius: 6px; font: 12px/1.4 ui-monospace, Consolas, monospace; max-width: 52ch; }
+  .picker { position: relative; display: inline-block; cursor: crosshair; }
+  .picker img { display: block; max-width: min(100%, 480px); height: auto; }
+  .picker .dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none; }
+  .legend { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--box); vertical-align: middle; margin-right: 4px; }
+  .play { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+  .play label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 3px; }
+  #banner { display: none; padding: 10px 14px; border-radius: 8px; background: var(--code); border-left: 4px solid var(--box); margin: 12px 0; }
+  footer { max-width: 1240px; margin: 48px auto; padding: 0 24px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>What the URL options do</h1>
+  <p>Every picture on this page is a live request to <code>/img/{path}?options</code> on this API, so you see exactly what a browser would get. Under each picture is its URL (click it to open the image on its own), what the option does, and what came back: pixel size, bytes, format, encoder, quality and render time from the response headers.</p>
+  <p class="muted">Light sharpening after a downscale is a server setting, not a URL option, so it applies to every resized image here. Reference: <code>docs/api.md</code>.</p>
+  <div class="bar">
+    <label for="path">Image in the source store:</label>
+    <input id="path" type="text" value="kodak/kodim23.png">
+    <button id="load">Show</button>
+    <span id="source" class="muted"></span>
+  </div>
+  <div id="banner"></div>
+  <nav>
+    <a href="#width">Width and height</a><a href="#fit">fit</a><a href="#crop">crop and focal point</a>
+    <a href="#small">Small sources</a><a href="#fmt">fmt</a><a href="#q">q</a><a href="#search">Quality search</a>
+    <a href="#errors">Errors</a><a href="#play">Try it</a>
+  </nav>
+</header>
+
+<section id="width">
+  <h2>Width and height: <code>w</code>, <code>h</code></h2>
+  <p>Give one side and the other follows the aspect ratio. The image is shown at its real pixel size (narrower only if the window is). Note how the bytes fall much faster than the width: a quarter of the pixels at half the width.</p>
+  <div class="grid" data-set="width"></div>
+</section>
+
+<section id="fit">
+  <h2>How it fits a box: <code>fit</code></h2>
+  <p>All five ask for the same 300×300 box (<span class="legend"></span>the dashed outline). <code>fit</code> keeps the whole image and leaves part of the box empty; <code>fill</code> covers the box and cuts off what sticks out; <code>exact</code> stretches the image to the box. The default <code>auto</code> means <code>fill</code> when both <code>w</code> and <code>h</code> are given, otherwise <code>fit</code>.</p>
+  <div class="grid" data-set="fit"></div>
+</section>
+
+<section id="crop">
+  <h2>What a crop keeps: <code>crop</code> and <code>fp</code></h2>
+  <p>A crop only happens with <code>fill</code>, and only along the side that's too long after scaling. In a tall 9:16 box columns are cut; in a wide 2:1 box rows are cut. The modes decide where the window sits:</p>
+  <ul>
+    <li><code>centre</code>: the middle. Predictable, no analysis.</li>
+    <li><code>attention</code> (default): libvips centres the window on edges, skin tones and saturated colour. Quick, but it doesn't know what a face is.</li>
+    <li><code>entropy</code>: libvips trims away the side with less detail until the window fits, keeping the busiest stretch.</li>
+    <li><code>fp=x,y</code>: a focal point you choose, as fractions of the image. The window is centred on it, then pushed back inside the image if needed. It overrides <code>crop</code>.</li>
+  </ul>
+  <p><strong>Click the image to move the focal point</strong>; the <code>fp</code> crops below follow it.</p>
+  <div class="picker" id="picker"><img alt="Source image: click to set the focal point"><div class="dot"></div></div>
+  <p class="stats" id="fpvalue"></p>
+  <div class="grid" data-set="crop"></div>
+</section>
+
+<section id="small">
+  <h2>Boxes larger than the image</h2>
+  <p>Nothing is enlarged except with <code>fit=exact</code>. <code>fit</code> returns the image at its own size; <code>fill</code> shrinks the box until it fits inside the image, so the shape you asked for is kept.</p>
+  <div class="grid" data-set="small"></div>
+</section>
+
+<section id="fmt">
+  <h2>Output format: <code>fmt</code></h2>
+  <p><code>auto</code> picks from the browser's Accept header: AVIF only if the server has <code>EnableAvif</code> on, then WebP, then PNG for transparent images or JPEG for the rest. An explicit format ignores the Accept header. The bar under each picture shows its size relative to the largest. All at 400 px wide and the default quality for the format.</p>
+  <div class="grid" data-set="fmt"></div>
+</section>
+
+<section id="q">
+  <h2>Fixed quality: <code>q</code></h2>
+  <p>Lower quality means fewer bytes and more compression artefacts. The small box under each picture is the centre of the image enlarged 3× with hard pixel edges, where blocking, smearing and ringing show first. Default: 80 (60 for AVIF).</p>
+  <div class="grid" data-set="q"></div>
+</section>
+
+<section id="search">
+  <h2>Quality search: <code>target</code> and <code>metric</code></h2>
+  <p>Instead of a fixed quality, the API encodes several times and keeps the smallest file whose score against the resized image meets the target. The response says which quality it chose and the score it reached. Each one takes noticeably longer than a fixed quality.</p>
+  <p class="muted" id="metricnote"></p>
+  <div class="grid" data-set="search"></div>
+</section>
+
+<section id="errors">
+  <h2>Errors</h2>
+  <p>Bad options come back as <code>application/problem+json</code> with a title and a detail, never as a broken image.</p>
+  <div class="grid" data-set="errors"></div>
+</section>
+
+<section id="play">
+  <h2>Try it</h2>
+  <p>Any combination of options. Empty fields are left out of the URL.</p>
+  <div class="play">
+    <label>w <input data-p="w" type="text" value="400" inputmode="numeric"></label>
+    <label>h <input data-p="h" type="text" value="400" inputmode="numeric"></label>
+    <label>fit <select data-p="fit"><option></option><option>fit</option><option>fill</option><option>exact</option></select></label>
+    <label>crop <select data-p="crop"><option></option><option>attention</option><option>entropy</option><option>centre</option></select></label>
+    <label>fp (x,y) <input data-p="fp" type="text" placeholder="0.5,0.4"></label>
+    <label>fmt <select data-p="fmt"><option></option><option>jpeg</option><option>webp</option><option>png</option><option>avif</option></select></label>
+    <label>q <input data-p="q" type="text" inputmode="numeric" placeholder="80"></label>
+    <label>target <input data-p="target" type="text" placeholder="0.0025"></label>
+    <label>metric <select data-p="metric" id="playmetric"><option></option></select></label>
+    <label>encoder <select data-p="encoder" id="playencoder"><option></option></select></label>
+  </div>
+  <div class="bar"><button id="render">Render</button><span class="muted" id="playurl"></span></div>
+  <div class="grid" id="playout"></div>
+</section>
+
+<footer>PymPix demo page. Served by the API from <code>src/PymPix.Api/wwwroot/demo.html</code>; open another image with <code>/demo.html?path=folder/file.jpg</code>.</footer>
+
+<script>
+"use strict";
+// What a browser sends for <img>; fmt=auto negotiates against this.
+const ACCEPT = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8";
+const $ = (s, el = document) => el.querySelector(s);
+const pathInput = $("#path");
+let info = { encoders: [], scorers: [], enableAvif: false };
+let source = null;          // { width, height }
+let focus = { x: 0.3, y: 0.5 };
+let generation = 0;         // ignore results from an earlier image
+
+// At most four renders at a time, so the page doesn't fill the server's job queue.
+const queue = [];
+let active = 0;
+function limited(fn) {
+  return new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); pump(); });
+}
+function pump() {
+  while (active < 4 && queue.length) {
+    const { fn, resolve, reject } = queue.shift();
+    active++;
+    fn().then(resolve, reject).finally(() => { active--; pump(); });
+  }
+}
+
+function imgUrl(qs) {
+  const p = pathInput.value.trim().replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/");
+  return `/img/${p}${qs ? "?" + qs : ""}`;
+}
+
+async function fetchImage(qs) {
+  const url = imgUrl(qs);
+  const r = await limited(() => fetch(url, { headers: { Accept: ACCEPT }, cache: "no-store" }));
+  if (!r.ok) {
+    let problem = null;
+    try { problem = await r.json(); } catch { }
+    return { ok: false, url, status: r.status, problem };
+  }
+  const blob = await r.blob();
+  const h = r.headers;
+  const timing = h.get("Server-Timing") || "";
+  const total = /total;dur=([\d.]+)/.exec(timing)?.[1]
+    ?? timing.split(",").map(t => parseFloat(/dur=([\d.]+)/.exec(t)?.[1] || 0)).reduce((a, b) => a + b, 0).toFixed(1);
+  return {
+    ok: true, url, src: URL.createObjectURL(blob), bytes: blob.size,
+    type: (h.get("Content-Type") || "").replace("image/", ""),
+    size: h.get("X-PymPix-Size"), encoder: h.get("X-PymPix-Encoder"),
+    quality: h.get("X-PymPix-Quality"), score: h.get("X-PymPix-Score"),
+    encodes: h.get("X-PymPix-Encodes"), passthrough: h.get("X-PymPix-Passthrough"),
+    ms: total,
+  };
+}
+
+const kb = n => n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
+
+function statsLine(res) {
+  const parts = [res.size, kb(res.bytes), res.type, res.encoder];
+  if (res.quality) parts.push(`q${res.quality}`);
+  if (res.score) parts.push(`score ${res.score}`);
+  if (res.encodes && res.encodes !== "1") parts.push(`${res.encodes} encodes`);
+  if (res.passthrough) parts.push(`original returned (${res.passthrough})`);
+  parts.push(`${res.ms} ms`);
+  return parts.filter(Boolean).join(" · ");
+}
+
+// One card: picture (in a frame, natural size, or with a zoom box), URL, description, stats.
+function card(container, { qs, text, frame, zoom, bar }) {
+  const fig = document.createElement("figure");
+  fig.innerHTML = `<div class="${frame ? "frame" : "natural"}"></div><figcaption>
+    <p><a target="_blank"><code></code></a></p><p class="desc"></p><p class="stats">rendering…</p></figcaption>`;
+  const holder = fig.firstElementChild;
+  if (frame) { holder.style.width = frame[0] + "px"; holder.style.height = frame[1] + "px"; }
+  const link = $("a", fig);
+  link.href = imgUrl(qs);
+  $("code", fig).textContent = "?" + (qs || "(no options)");
+  if (qs === "") $("code", fig).textContent = "(no options)";
+  $(".desc", fig).innerHTML = text;
+  container.append(fig);
+  const gen = generation;
+  return fetchImage(qs).then(res => {
+    if (gen !== generation) return res;
+    if (!res.ok) {
+      $(".stats", fig).innerHTML = `<span class="error">${res.status} ${res.problem?.title ?? ""}</span>`;
+      if (res.problem) {
+        const pre = document.createElement("div");
+        pre.className = "problem";
+        pre.textContent = JSON.stringify({ title: res.problem.title, status: res.problem.status, detail: res.problem.detail }, null, 2);
+        holder.replaceWith(pre);
+      } else holder.remove();
+      return res;
+    }
+    const img = new Image();
+    img.alt = qs;
+    img.src = res.src;
+    holder.append(img);
+    if (zoom) {
+      const z = document.createElement("div");
+      z.className = "zoom";
+      const zi = new Image();
+      zi.src = res.src;
+      zi.onload = () => {
+        const s = 3;
+        zi.width = zi.naturalWidth * s;
+        zi.style.left = (100 - zi.naturalWidth * s / 2) + "px";
+        zi.style.top = (65 - zi.naturalHeight * s / 2) + "px";
+      };
+      z.append(zi);
+      holder.after(z);
+    }
+    $(".stats", fig).textContent = statsLine(res);
+    if (bar) fig.dataset.bytes = res.bytes;
+    return res;
+  });
+}
+
+function sizeBars(container) {
+  const figs = [...container.querySelectorAll("figure[data-bytes]")];
+  const max = Math.max(...figs.map(f => +f.dataset.bytes));
+  for (const f of figs) {
+    let b = $(".bytes", f);
+    if (!b) { b = document.createElement("div"); b.className = "bytes"; $("figcaption", f).append(b); }
+    b.style.width = Math.max(2, 100 * f.dataset.bytes / max) + "%";
+  }
+}
+
+const sets = {
+  width: () => [
+    { qs: "", text: "The original size, re-encoded in the best format the browser accepts." },
+    { qs: "w=600", text: "600 px wide; the height follows." },
+    { qs: "w=300", text: "Half of that." },
+    { qs: "h=100", text: "Only a height: 100 px tall, the width follows." },
+  ],
+  fit: () => [
+    { qs: "w=300&h=300&fit=fit", frame: [300, 300], text: "<code>fit</code> (or <code>contain</code>): the whole image fits inside the box; one side is shorter." },
+    { qs: "w=300&h=300&fit=fill", frame: [300, 300], text: "<code>fill</code> (or <code>cover</code>): scaled to cover the box, the rest cut away. Which part stays is decided by <code>crop</code>." },
+    { qs: "w=300&h=300&fit=exact", frame: [300, 300], text: "<code>exact</code>: stretched or squashed to the box. The aspect ratio is lost." },
+    { qs: "w=300&h=300", frame: [300, 300], text: "No <code>fit</code>: <code>auto</code> with both sides is <code>fill</code>." },
+    { qs: "w=300", frame: [300, 300], text: "Only <code>w</code>: <code>auto</code> with one side is <code>fit</code>, the height follows." },
+  ],
+  crop: () => {
+    const fp = `${focus.x},${focus.y}`;
+    const tall = [180, 320], wide = [400, 200];
+    return [
+      { qs: "w=180&h=320&crop=centre", frame: tall, text: "9:16, <code>centre</code>: the middle columns." },
+      { qs: "w=180&h=320&crop=attention", frame: tall, text: "9:16, <code>attention</code> (the default; same as no <code>crop</code>)." },
+      { qs: "w=180&h=320&crop=entropy", frame: tall, text: "9:16, <code>entropy</code>." },
+      { qs: `w=180&h=320&fp=${fp}`, frame: tall, text: `9:16, <code>fp=${fp}</code>: centred on your point. Only <code>x</code> matters here, because the full height is kept.` },
+      { qs: "w=400&h=200&crop=centre", frame: wide, text: "2:1, <code>centre</code>: the middle rows." },
+      { qs: "w=400&h=200&crop=attention", frame: wide, text: "2:1, <code>attention</code>." },
+      { qs: "w=400&h=200&crop=entropy", frame: wide, text: "2:1, <code>entropy</code>." },
+      { qs: `w=400&h=200&fp=${fp}`, frame: wide, text: `2:1, <code>fp=${fp}</code>: here only <code>y</code> matters.` },
+    ];
+  },
+  small: () => {
+    const big = source ? Math.max(source.width, source.height) * 2 : 1600;
+    const half = Math.round(big / 4);
+    return [
+      { qs: `w=${big}`, text: `Asks for ${big} px wide: the image comes back at its own size, not enlarged.` },
+      { qs: `w=${big}&h=${big}`, text: `Asks for ${big}×${big} (fill): the box shrinks to the largest square that fits inside the image.` },
+      { qs: `w=${big}&h=${half}&fit=exact`, text: `<code>exact</code> is the one mode that enlarges: ${big}×${half}, stretched.` },
+    ];
+  },
+  fmt: () => [
+    { qs: "w=400", bar: true, text: "<code>auto</code>: what this browser's Accept header gets." },
+    { qs: "w=400&fmt=jpeg", bar: true, text: "<code>jpeg</code> (also <code>jpg</code>): every browser and mail client." },
+    { qs: "w=400&fmt=webp", bar: true, text: "<code>webp</code>: usually smaller than JPEG for photos." },
+    { qs: "w=400&fmt=avif", bar: true, text: "<code>avif</code>: usually the smallest, but slow to encode." },
+    { qs: "w=400&fmt=png", bar: true, text: "<code>png</code>: a palette PNG. Meant for graphics and transparency; large for photos." },
+  ],
+  q: () => [10, 40, 80, 95].map(q => ({
+    qs: `w=400&fmt=webp&q=${q}`, zoom: true, bar: true,
+    text: { 10: "q=10: blurry and blotchy.", 40: "q=40: fine at a glance, smeared up close.", 80: "q=80: the default.", 95: "q=95: close to lossless, and much larger." }[q],
+  })),
+  search: () => {
+    const m = pickMetric();
+    if (!m) return [];
+    const targets = { dssim: [0.01, 0.0025, 0.001], ssimulacra2: [60, 80, 90], ssim: [0.9, 0.95, 0.98] }[m];
+    const better = m === "dssim" ? "lower is stricter" : "higher is stricter";
+    return targets.map(t => ({
+      qs: `w=400&fmt=webp&target=${t}&metric=${m}`, bar: true,
+      text: `The smallest WebP with ${m} ${m === "dssim" ? "≤" : "≥"} ${t} (${better}).`,
+    }));
+  },
+  errors: () => [
+    { qs: "w=300&fit=fill", text: "<code>fill</code> needs both sides." },
+    { qs: "fp=2,0.5", text: "A focal point outside 0–1." },
+    { qs: "fit=sideways", text: "An unknown value." },
+  ],
+};
+
+function pickMetric() {
+  return ["dssim", "ssimulacra2", "ssim"].find(m => info.scorers.includes(m));
+}
+
+function render(name) {
+  const container = $(`[data-set="${name}"]`);
+  container.innerHTML = "";
+  const items = sets[name]();
+  return Promise.all(items.map(item => card(container, item))).then(() => sizeBars(container));
+}
+
+async function loadAll() {
+  generation++;
+  const banner = $("#banner");
+  banner.style.display = "none";
+  $("#source").textContent = "";
+  const probe = await fetchImage("");
+  if (!probe.ok) {
+    banner.style.display = "block";
+    banner.innerHTML = probe.status === 404
+      ? `<strong>${pathInput.value}</strong> isn't in the source store. Run <code>./scripts/fetch-kodak.ps1</code> for the Kodak test images, or enter the path of an image under the configured folder or container.`
+      : `The API answered ${probe.status}: ${probe.problem?.detail ?? probe.problem?.title ?? "see the server log"}.`;
+    for (const el of document.querySelectorAll("[data-set]")) el.innerHTML = "";
+    return;
+  }
+  const [w, h] = (probe.size || "0x0").split("x").map(Number);
+  source = { width: w, height: h };
+  $("#source").textContent = `${w}×${h} source`;
+  history.replaceState(null, "", `?path=${encodeURIComponent(pathInput.value.trim())}`);
+  $("#picker img").src = probe.src;
+  placeDot();
+  $("#metricnote").textContent = pickMetric()
+    ? `This server has ${info.scorers.join(", ")}; the examples use ${pickMetric()}.`
+    : "This server has no quality metric available, so quality search is skipped.";
+  for (const name of Object.keys(sets)) render(name);
+}
+
+function placeDot() {
+  const dot = $("#picker .dot");
+  dot.style.left = focus.x * 100 + "%";
+  dot.style.top = focus.y * 100 + "%";
+  $("#fpvalue").textContent = `fp=${focus.x},${focus.y}`;
+}
+
+$("#picker").addEventListener("click", e => {
+  const r = $("#picker img").getBoundingClientRect();
+  const round = v => Math.min(1, Math.max(0, Math.round(v * 100) / 100));
+  focus = { x: round((e.clientX - r.left) / r.width), y: round((e.clientY - r.top) / r.height) };
+  placeDot();
+  render("crop");
+});
+
+function playQuery() {
+  return [...document.querySelectorAll("[data-p]")]
+    .filter(el => el.value.trim() !== "")
+    .map(el => `${el.dataset.p}=${encodeURIComponent(el.value.trim()).replace(/%2C/g, ",")}`)
+    .join("&");
+}
+
+function renderPlay() {
+  const out = $("#playout");
+  out.innerHTML = "";
+  const qs = playQuery();
+  $("#playurl").textContent = imgUrl(qs);
+  card(out, { qs, text: "Your options.", zoom: false });
+}
+
+$("#render").addEventListener("click", renderPlay);
+for (const el of document.querySelectorAll("[data-p]")) el.addEventListener("keydown", e => { if (e.key === "Enter") renderPlay(); });
+$("#load").addEventListener("click", loadAll);
+pathInput.addEventListener("keydown", e => { if (e.key === "Enter") loadAll(); });
+
+(async () => {
+  const fromUrl = new URLSearchParams(location.search).get("path");
+  if (fromUrl) pathInput.value = fromUrl;
+  try {
+    const r = await fetch("/info");
+    const i = await r.json();
+    info = { encoders: i.encoders ?? [], scorers: i.scorers ?? [], enableAvif: !!i.enableAvif };
+  } catch { }
+  for (const s of info.scorers) $("#playmetric").append(new Option(s));
+  for (const e of info.encoders) $("#playencoder").append(new Option(e));
+  await loadAll();
+  renderPlay();
+})();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
     "PymPix.Api": {
       "commandName": "Project",
       "launchBrowser": true,
-      "launchUrl": "info",
+      "launchUrl": "demo.html",
       "applicationUrl": "http://localhost:5080",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"

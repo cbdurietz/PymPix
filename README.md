@@ -36,7 +36,7 @@ curl.exe -o square.webp -H "Accept: image/webp" "http://localhost:8080/img/kodak
 curl.exe -o out.jpg --data-binary "@photo.jpg" "http://localhost:8080/optimize?w=1600&fmt=jpeg"
 ```
 
-You can also open http://localhost:8080/img/kodak/kodim01.png?w=600 in a browser. See [docs/api.md](docs/api.md) for every option.
+You can also open http://localhost:8080/img/kodak/kodim01.png?w=600 in a browser. To see what every option does, open **http://localhost:8080/demo.html**: one image rendered with each option side by side, with sizes and bytes, a clickable focal point and a form to try your own. See [docs/api.md](docs/api.md) for every option.
 
 Without Docker: `dotnet run --project src/PymPix.Api` (or F5 in Visual Studio) serves `images/` on http://localhost:5080, with libvips' built-in encoders only. In the curl examples, replace 8080 with 5080. Running the built exe directly gives port 5000 instead; see [Which port?](docs/api.md#start-it) for all the ways to start it.
 
@@ -45,7 +45,7 @@ Without Docker: `dotnet run --project src/PymPix.Api` (or F5 in Visual Studio) s
 | Path | What |
 | --- | --- |
 | `src/PymPix.Core` | Intake and limits, normalisation (EXIF rotation, ICC to sRGB), resize and crop, sharpening, encoders (built into libvips, and external tools), metrics (SSIM, DSSIM, SSIMULACRA2), quality search |
-| `src/PymPix.Api` | ASP.NET Core minimal API: `GET /img/{path}`, `POST /optimize`, `/healthz`, `/info`, `/stats` |
+| `src/PymPix.Api` | ASP.NET Core minimal API: `GET /img/{path}`, `POST /optimize`, `/healthz`, `/info`, `/stats`, and the demo page `/demo.html` (`wwwroot/`) |
 | `tools/PymPix.Bench` | Benchmarks and load tests ([docs/bench.md](docs/bench.md)) |
 | `tests/` | xUnit v3 tests for the core and the API |
 | `Dockerfile.api` | The API: Ubuntu with all external tools (default), or chiseled with libvips only (`--target api-chiseled`) |

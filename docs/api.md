@@ -46,6 +46,8 @@ The API listens on http://localhost:8080 and serves the files under `images/` at
 
 To choose another port, pass `--urls http://localhost:5123` to `dotnet run` or the exe, or map another host port in Docker: `-p 9000:8080`. The examples below use 8080; change the port to match how you started it. The app logs the port it uses at startup: "Now listening on: ...".
 
+**See the options in action:** open `/demo.html` on the running API, for example http://localhost:5080/demo.html; F5 in Visual Studio opens it. The page renders one image (`kodak/kodim23.png` by default; enter another path, or use `/demo.html?path=folder/file.jpg`) with each option side by side. Each picture shows its URL, a description, and the size, bytes, format, quality and render time from the response headers. You can click the image to move the focal point, and the page ends with a form for trying any combination. The page is `src/PymPix.Api/wwwroot/demo.html`, served by the API itself, so it works on any port.
+
 Check that it's up:
 
 ```powershell
