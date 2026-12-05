@@ -33,8 +33,12 @@ public static class ImageNormalizer
     }
 
     /// <summary>Downscale to <paramref name="width"/> in linear light; never upscales.</summary>
+    /// <remarks>
+    /// The height must be given explicitly: without it, libvips' thumbnail_image fits the image
+    /// into a width × width square, so portrait images would come out narrower than asked.
+    /// </remarks>
     public static Image ResizeToWidth(Image img, int width) =>
-        img.Width <= width ? img : img.ThumbnailImage(width, size: Enums.Size.Down, linear: true);
+        img.Width <= width ? img : img.ThumbnailImage(width, height: 10_000_000, size: Enums.Size.Down, linear: true);
 
     /// <summary>
     /// Form used for quality metrics: alpha flattened onto white, 3-band 8-bit sRGB.

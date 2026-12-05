@@ -42,6 +42,16 @@ if (options.SummarizeCsv is { } csvIn)
 // No operation cache: every encode should do the full work, so timings are honest.
 Cache.Max = 0;
 
+if (options.Intake)
+{
+    return await IntakeCommand.RunIntakeAsync(options);
+}
+
+if (options.DecodeCompare)
+{
+    return await IntakeCommand.RunDecodeCompareAsync(options);
+}
+
 var sources = ReferenceLoader.FindImages(options.ImagesDir);
 
 if (sources.Count == 0)

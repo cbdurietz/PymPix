@@ -53,4 +53,15 @@ public class NormalizerTests
         Assert.Equal(100, ImageNormalizer.ResizeToWidth(source, 400).Width);
         Assert.Equal(40, ImageNormalizer.ResizeToWidth(source, 40).Width);
     }
+
+    [Fact]
+    public void Resize_targets_width_for_portrait_images()
+    {
+        using var portrait = TestImages.Gradient(100, 300);
+
+        using var resized = ImageNormalizer.ResizeToWidth(portrait, 50);
+
+        Assert.Equal(50, resized.Width);
+        Assert.Equal(150, resized.Height);
+    }
 }

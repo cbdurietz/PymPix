@@ -9,7 +9,7 @@ Measured results from the pre-study, newest step first. Each entry states the se
 - Bisection needs 4–5 encodes and lands within 0–5% of the best possible file.
 - Luma SSIM is a poor quality bar. DSSIM (multi-scale, in a Lab-like colour space) is a good, cheaper stand-in for SSIMULACRA2.
 
-Setup: `scripts/run-step2.ps1` in the bench image. Built-in encoders vips-jpeg, vips-webp (effort 6) and vips-avif (effort 4). Bisection over q 40–95, tolerance 3. Kodak (24 photos, 0.4 MP) and phone (8 photos downscaled to 1600 px, about 1.9 MP). Fixed-quality comparison against a sweep of every 2nd quality value. Raw data and full tables: `bench-out-step2/<set>/search-analysis.md`.
+Setup: `scripts/run-step2.ps1` in the bench image. Built-in encoders vips-jpeg, vips-webp (effort 6) and vips-avif (effort 4). Bisection over q 40–95, tolerance 3. Kodak (24 photos, 0.4 MP) and phone (8 photos downscaled to 1600 px; see the note on portrait images under step 1). Fixed-quality comparison against a sweep of every 2nd quality value. Raw data and full tables: `bench-out-step2/<set>/search-analysis.md`.
 
 **Search versus one fixed quality** (SSIMULACRA2 targets 60 / 70 / 80; saving = 1 − search total / fixed total):
 
@@ -62,7 +62,10 @@ Setup: `scripts/run-step2.ps1` in the bench image. Built-in encoders vips-jpeg, 
 
 Same setup as below. Raw data: `bench-out-phone/`, `bench-out-graphics/`, `bench-out-product/`. The graphics and product sets are only 3 images each, so read them as examples, not statistics.
 
-**Phone photos** (8 of your own, 5–16 MP, 4 rotated by EXIF, downscaled to 1600 px wide = about 1.9 MP):
+**Phone photos** (8 of your own, 5–16 MP, 4 rotated by EXIF, downscaled to 1600 px):
+
+Note, found in step 3: `ResizeToWidth` fitted images into a 1600×1600 box, so the 4 portrait photos came out 1600 px *tall* (about 900×1600, 1.4 MP), not 1600 px wide. Comparisons stay valid, because every encoder got the same reference. Absolute sizes and times for the phone set are somewhat lower than for 1600 px wide images. The bug is fixed.
+
 
 | | Ratio @ SSIMULACRA2 70 | Ratio @ 80 |
 | --- | ---: | ---: |

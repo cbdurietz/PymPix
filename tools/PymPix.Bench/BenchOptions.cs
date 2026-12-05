@@ -42,6 +42,16 @@ internal sealed record BenchOptions
 
     public string? SweepCsv { get; init; }
 
+    /// <summary>Step 3: intake → decode → encode every file, recording outcome and peak memory.</summary>
+    public bool Intake { get; init; }
+
+    /// <summary>Step 3: compare decode strategies on time, memory and similarity.</summary>
+    public bool DecodeCompare { get; init; }
+
+    public PymPix.Core.Intake.DecodeStrategy Strategy { get; init; } = PymPix.Core.Intake.DecodeStrategy.Full;
+
+    public NetVips.Enums.FailOn FailOn { get; init; } = NetVips.Enums.FailOn.Error;
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -62,6 +72,13 @@ internal sealed record BenchOptions
           --metric <name>       Metric driving the search: ssimulacra2, ssim or dssim
           --tolerance <q>       Stop when the quality bracket is this narrow (default 3)
           --qrange <min>-<max>  Quality range to search (default 40-95)
+
+        Edge cases and limits (step 3):
+          --intake              Intake → decode → downscale → WebP for every file; outcome, time, peak memory
+          --decode-compare      Compare decode strategies (Full, ThumbnailLinear, Thumbnail)
+          --strategy <name>     Decode strategy for --intake (default Full)
+          --fail-on <level>     Decoder strictness: error (default), truncated, warning or none
+          (--width defaults to 1600 in both modes)
 
         Analysis:
           PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
@@ -99,6 +116,10 @@ internal sealed record BenchOptions
                         break;
                     case "--analyze": options = options with { AnalyzeCsvs = Next().Split(',', StringSplitOptions.TrimEntries) }; break;
                     case "--sweep": options = options with { SweepCsv = Next() }; break;
+                    case "--intake": options = options with { Intake = true }; break;
+                    case "--decode-compare": options = options with { DecodeCompare = true }; break;
+                    case "--fail-on": options = options with { FailOn = Enum.Parse<NetVips.Enums.FailOn>(Next(), ignoreCase: true) }; break;
+                    case "--strategy": options = options with { Strategy = Enum.Parse<PymPix.Core.Intake.DecodeStrategy>(Next(), ignoreCase: true) }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }
