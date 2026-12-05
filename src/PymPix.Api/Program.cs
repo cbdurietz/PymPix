@@ -21,7 +21,8 @@ BlobServiceClient? blobs = options.BlobConnectionString is { } cs ? new BlobServ
 ISourceStore? sources = (options.SourceContainer, blobs, options.SourceDir) switch
 {
     ({ } name, { } b, _) => new BlobSourceStore(b.GetBlobContainerClient(name)),
-    (_, _, { } dir) => new FileSourceStore(dir),
+    // A relative folder is relative to the content root (the project folder under dotnet run / F5).
+    (_, _, { } dir) => new FileSourceStore(Path.Combine(builder.Environment.ContentRootPath, dir)),
     _ => null,
 };
 if (sources is not null)

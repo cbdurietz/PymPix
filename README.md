@@ -42,6 +42,19 @@ curl.exe -o out.webp --data-binary "@photo.jpg" "http://localhost:8080/optimize?
 curl.exe -o out.img -H "Accept: image/webp" "http://localhost:8080/img/kodak/kodim01.png?w=400"
 ```
 
+Without Docker: `dotnet run --project src/PymPix.Api` (or F5) starts on http://localhost:5080 in Development, serving `images/` at `/img/...`.
+
+**Configuration**, lowest to highest precedence:
+
+| Source | Holds | Committed |
+| --- | --- | --- |
+| `appsettings.json` | Defaults for every environment; no paths, no secrets | Yes |
+| `appsettings.Development.json` | Local settings: `SourceDir` (relative to the project folder), verbose logging. Not published, so never in the container | Yes |
+| User secrets (Development only) | Real credentials, for example a storage connection string: `dotnet user-secrets set "PymPix:BlobConnectionString" "<value>" --project src/PymPix.Api` | No (stored in your user profile) |
+| Environment variables | Container and CI settings: `PymPix__MaxJobs`, `PymPix__SourceDir` and so on | No |
+
+Azurite's development connection string is public, so it isn't a secret; production should use a managed identity rather than a connection string.
+
 Query options: `w` (max width), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings come from environment variables: `PymPix__MaxJobs`, `PymPix__MaxQueue`, `PymPix__EnableAvif`, `PymPix__VipsConcurrency`, `PymPix__SourceDir`.
 
 ### Local stack with Blob cache and edge (step 5)
