@@ -84,6 +84,9 @@ internal sealed record BenchOptions
     /// <summary>webpmux: lossless metadata stripping for WebP originals.</summary>
     public bool StripWebp { get; init; }
 
+    /// <summary>Smart crop: window positions, cost and contact sheets.</summary>
+    public bool Crop { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -130,6 +133,10 @@ internal sealed record BenchOptions
                                 and XMP, keep ICC; verify, compare with doing it in code and with re-encoding. With
                                 --strip-source: synthetic lossy, lossless, alpha and animated files, damaged copies, and
                                 <out>/orientation for scripts/check-webp-orientation-chrome.ps1
+
+        Resize and crop:
+          --crop                Every image under --images in 1:1, 16:9, 9:16 and 4:5 boxes with centre, entropy and
+                                attention crop: window position, cost against fit, contact sheets in <out>/sheets
 
         Analysis:
           PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
@@ -184,6 +191,7 @@ internal sealed record BenchOptions
                     case "--strip": options = options with { Strip = true }; break;
                     case "--strip-source": options = options with { StripSource = Next() }; break;
                     case "--strip-webp": options = options with { StripWebp = true }; break;
+                    case "--crop": options = options with { Crop = true }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }

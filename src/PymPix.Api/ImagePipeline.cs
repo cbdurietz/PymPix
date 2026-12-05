@@ -33,7 +33,7 @@ public sealed record PipelineOutput(
 }
 
 /// <summary>
-/// The request path: intake → decode (gamma-space thumbnail, shrink-on-load) → choose format
+/// The request path: intake → decode, fit or smart-crop (gamma-space thumbnail, shrink-on-load) → choose format
 /// → encode at fixed quality or by quality search → "never larger than the original" guardrail.
 /// Runs synchronously on the calling thread; the endpoint limits how many run at once.
 /// </summary>
@@ -142,12 +142,16 @@ public sealed class ImagePipeline
                 intake.Width, intake.Height, timings);
         }
 
-        // 2–3. Decode, rotate, sRGB, downscale (gamma space, shrink-on-load).
-        var width = Math.Min(request.Width ?? intake.Width, intake.Width);
+        // 2–3. Decode, rotate, sRGB, then fit or crop to the box (gamma space, shrink-on-load).
+        if (request.Resize.Validate(_limits.MaxPixels) is { } invalid)
+        {
+            throw new PipelineException(400, "Invalid size", invalid);
+        }
+
         Image image;
         try
         {
-            image = ImageDecoder.DecodeToWidth(input, width, DecodeStrategy.Thumbnail, _limits.FailOn);
+            image = ImageDecoder.Decode(input, request.Resize, _limits.FailOn);
         }
         catch (VipsException ex)
         {

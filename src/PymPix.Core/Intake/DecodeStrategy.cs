@@ -47,6 +47,39 @@ public static class ImageDecoder
         }
     }
 
+    /// <summary>
+    /// The request path: one gamma-space <c>thumbnail</c> call (shrink-on-load) that also fits or
+    /// crops to the box, so smart crop runs on the already shrunk image. Orientation is applied
+    /// first (see <see cref="AppliesOrientation"/>), so the box refers to the upright image.
+    /// </summary>
+    public static Image Decode(byte[] data, ResizeSpec spec, Enums.FailOn failOn = Enums.FailOn.Error)
+    {
+        var rotate = AppliesOrientation(FormatSniffer.Detect(data));
+        var fit = spec.EffectiveFit;
+        var (width, height) = (spec.Width ?? Unbounded, spec.Height ?? Unbounded);
+        if (fit == FitMode.Fill)
+        {
+            // Cover keeps the box's shape even when the source is smaller than the box: shrink the
+            // box proportionally until it fits, instead of upscaling or returning the wrong shape.
+            using var header = Image.NewFromBuffer(data, access: Enums.Access.Sequential, failOn: failOn);
+            var swap = rotate && header.Contains("orientation") && (int)header.Get("orientation") is >= 5 and <= 8;
+            var (srcW, srcH) = swap ? (header.Height, header.Width) : (header.Width, header.Height);
+            var scale = Math.Min(1.0, Math.Min((double)srcW / width, (double)srcH / height));
+            (width, height) = (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
+        }
+
+        using var img = Image.ThumbnailBuffer(data,
+            width: width,
+            height: height,
+            size: fit == FitMode.Exact ? Enums.Size.Force : Enums.Size.Down,
+            crop: fit == FitMode.Fill ? spec.Interesting : Enums.Interesting.None,
+            noRotate: !rotate,
+            linear: false,
+            outputProfile: "srgb",
+            failOn: failOn);
+        return ImageNormalizer.Normalize(img, rotate).CopyMemory();
+    }
+
     private static Image FullDecode(byte[] data, int width, Enums.FailOn failOn, bool rotate)
     {
         using var loaded = Image.NewFromBuffer(data, failOn: failOn);

@@ -2,6 +2,57 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Smart crop, height and fit
+
+**Answer:** height, fit and crop fit into the same single libvips `thumbnail` call, so shrink-on-load still works and smart crop runs on the already shrunk image. It's cheap: attention adds 4–12 ms per request. It is not reliable, though. Attention clearly beats a centre crop when one subject sits off-centre, but it has no idea what a face is: it chases skin tones and saturated colour, and sometimes cuts faces or drops one of two subjects. Entropy fails differently, and neither wins consistently. For images where the crop matters, an editor-set focal point is the reliable option.
+
+**What's built:**
+- `w`, `h`, `fit` and `crop` in the API, all part of the cache key.
+- `fit`: `fit` (contain), `fill` (cover plus crop), `exact` (stretch), and `auto`, meaning `fill` when both sides are given and `fit` otherwise. `fill` and `exact` need both sides; a box over 40 MP is refused.
+- `crop`: `attention` (default), `entropy` or `centre`.
+- Only `exact` upscales. Given a source smaller than the box, libvips' `fill` returned the whole image in the wrong shape: 400×200 for an 800×800 box. PymPix instead shrinks the box proportionally and crops, here to 200×200, so layouts get the shape they asked for.
+- The box refers to the upright image (EXIF orientation applied first, except WebP).
+- Tests: `ResizeTests` (Core) and `ResizeRequestTests` (API).
+
+Setup:
+- `PymPix.Bench --crop` in the bench image: 37 images (24 Kodak, 8 phone photos, 3 product shots, 2 graphics).
+- Boxes 400×400, 640×360 (16:9), 270×480 (9:16) and 384×480 (4:5), each with centre, entropy and attention crop, through the request path (`ImageDecoder.Decode`). Boxes larger than the image are skipped.
+- Time: median of 3, compared with `fit` into the same box.
+- Window position: the crop is located in the image scaled to cover the box, by matching column or row profiles. 0.5 is centred, 0 and 1 are the edges.
+- Raw data: `bench-out-crop/crop.csv`; contact sheets in `bench-out-crop/sheets/`. Each row shows a preview with the windows drawn on it (centre white, entropy blue, attention red), then the three crops.
+
+**Cost** (median ms per request, including decode and resize):
+
+| Images | fit | centre | attention | entropy |
+| --- | ---: | ---: | ---: | ---: |
+| Kodak, 768×512 | 8.4 | 10.6 | 14.8 | 30.2 |
+| Product, 550×550 | 10.3 | 13.7 | 18.4 | 33.7 |
+| Phone, up to 12 MP | 28.7 | 34.6 | 40.9 | 49.7 |
+
+- Attention costs 4–12 ms over `fit`, entropy 14–23 ms. Both analyse the shrunk image, so the cost barely grows with the source size.
+
+**Where the windows go** (136 crops per mode):
+- Attention moved the window more than halfway toward an edge in 92 crops, and all the way to an edge in 64. Entropy did so in 63 and 32.
+- Entropy and attention chose roughly the same window (within 10% of the slack) in only 40 of 136 crops, and very different ones (over 50% apart) in 43.
+
+**Judged by eye** (7 Kodak, product and graphics sheets; the phone sheets weren't viewed because they're private photos):
+- **Better than centre:** an off-centre single subject in a narrow crop. In the plane photo, attention and entropy keep the nose and propeller in 9:16, where centre cuts them off.
+- **Attention failures:**
+  - In the square crop of a portrait, it slid toward the neck and scarf and cut off the top of the hat.
+  - In the 9:16 crop of a child's portrait, it chose the side with more skin and cut the face through the painted eye.
+  - In the square crop of two parrots, it kept one and cut the other off, while centre and entropy kept both.
+  - In a graphic, it moved away from the plate toward the handwritten note.
+  - On a product shot in 9:16, it moved toward the charging case and cut the box text.
+- **Entropy** kept the whole face in both portraits and the main object on the product shot and the graphic. But it disagrees with attention so often that one good set of sheets proves little, and it is the slowest mode.
+- **Busy scenes** (motocross): every mode gives an acceptable crop, because there's no single subject.
+- With a square source and a square box there is no slack, so all modes are identical.
+
+**For the corporate service:**
+- Keep the one-call design: size, fit and crop in a single `thumbnail`, so smart crop costs only a few milliseconds.
+- Don't rely on smart crop for people or editorial images. Store a focal point per source image (set by an editor, or by a face detector if one is added later), crop around it, and use attention only as a fallback when no focal point exists.
+- Define what `fill` does with small sources. Keeping the box's shape without upscaling worked better for layouts than libvips' default.
+- Not built yet: focal points, and the "sharpen lightly" step from the design. Neither has been measured.
+
 ## Follow-up: lossless metadata stripping for stored WebP originals (webpmux)
 
 **Answer:** stripping WebP is simpler than JPEG. EXIF and XMP live in their own RIFF chunks, so removing them never touches the image data. `webpmux -strip` does it correctly on every kind of WebP tested, and so do about 40 lines of code that drop the chunks. The real issue is orientation: **Chrome ignores the EXIF orientation in WebP, while libvips applies it.** So today the same phone WebP looks rotated in PymPix's output and unrotated in the browser.

@@ -53,6 +53,12 @@ if (options.Strip)
     return await StripCommand.RunAsync(options);
 }
 
+if (options.Crop)
+{
+    PymPix.Core.Intake.LoaderPolicy.ApplyDefault();
+    return await CropCommand.RunAsync(options);
+}
+
 if (options.StripWebp)
 {
     PymPix.Core.Intake.LoaderPolicy.ApplyDefault();
