@@ -25,11 +25,30 @@ internal static class IntakeCommand
     {
         LoaderPolicy.ApplyDefault();
         var limits = ImageLimits.Default with { FailOn = options.FailOn };
+        if (options.MaxPixels is { } maxPixels)
+        {
+            limits = limits with { MaxPixels = maxPixels, MaxTotalPixels = Math.Max(limits.MaxTotalPixels, maxPixels), MaxDimension = int.MaxValue };
+        }
+
         var width = options.Width ?? 1600;
         var encoder = new VipsWebpEncoder();
-        var files = Directory.EnumerateFiles(options.ImagesDir, "*", SearchOption.AllDirectories)
-            .Where(f => !Skip.Contains(Path.GetExtension(f).ToLowerInvariant()))
-            .Order().ToList();
+        // A single file is allowed, so each image can be measured in its own process.
+        var single = File.Exists(options.ImagesDir);
+        var root = single ? Path.GetDirectoryName(Path.GetFullPath(options.ImagesDir))! : options.ImagesDir;
+        List<string> files = single
+            ? [options.ImagesDir]
+            : Directory.EnumerateFiles(options.ImagesDir, "*", SearchOption.AllDirectories)
+                .Where(f => !Skip.Contains(Path.GetExtension(f).ToLowerInvariant()))
+                .Order().ToList();
+
+        // Warm up JIT and libvips on a small image, so the first measured file is not penalised.
+        using (var warm = Image.Black(256, 256, bands: 3).Cast(Enums.BandFormat.Uchar))
+        {
+            var warmJpeg = warm.JpegsaveBuffer();
+            using var warmed = ImageDecoder.DecodeToWidth(warmJpeg, 128, options.Strategy, limits.FailOn);
+            encoder.Encode(warmed, 75);
+            ImageIntake.Check(warmJpeg, limits);
+        }
 
         Console.WriteLine($"  {files.Count} files, limits {limits}, strategy {options.Strategy}, width {width}");
         Console.WriteLine($"  peak memory: {(PeakMemory.IsSupported ? "VmHWM" : "not supported on this OS")}");
@@ -41,7 +60,7 @@ internal static class IntakeCommand
             await csv.WriteLineAsync("file,folder,bytes,stage,code,detail,format,width,height,frames,ms,peak_delta_mb");
             for (var i = 0; i < files.Count; i++)
             {
-                var rel = Path.GetRelativePath(options.ImagesDir, files[i]).Replace('\\', '/');
+                var rel = Path.GetRelativePath(root, files[i]).Replace('\\', '/');
                 // Printed and flushed first: if a decoder crashes the process, the log names the file.
                 Console.WriteLine($"[{i + 1}/{files.Count}] {rel}");
                 Console.Out.Flush();

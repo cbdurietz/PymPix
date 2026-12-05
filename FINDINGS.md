@@ -2,7 +2,53 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
-## Step 2: quality search and metric comparison
+## Step 3: edge cases, hardening and limits
+
+**Answer:**
+- An intake step that uses only the file bytes and the image header handles every one of 580 test files cleanly: valid images, 537 conformance and fuzz files, camera RAW and a 67 MP image. That's no crashes, no exceptions, no valid image rejected, and every rejection mapped to an HTTP status.
+- Memory per job depends far more on the decode strategy than on input size. libvips' shrink-on-load keeps peak memory at about 100–130 MB per job even for a 67 MP JPEG.
+
+Setup: `ImageIntake` + `LoaderPolicy` in `PymPix.Core/Intake`, bench `--intake` and `--decode-compare`, `scripts/run-step3-memory.ps1`. Output: `bench-out-step3/`. Limits used: 50 MiB, 40 MP per frame, 16,384 px per side, 300 frames, 100 MP over all frames, strict decoding (`failOn: Error`).
+
+**Intake outcomes** (all 580 files under `images/`; identical on Windows and in the Linux container):
+
+| Folder | Files | Accepted and processed | Rejected at intake (header only) | Failed during decode (strict) |
+| --- | ---: | ---: | --- | ---: |
+| kodak, phone, graphics, product | 38 | 38 | – | 0 |
+| raw (2 NEF, 2 CR2) | 4 | 0 | 4 camera RAW | 0 |
+| large (67 MP map) | 1 | 0 | 1 too many pixels | 0 |
+| conformance/png | 254 | 84 | 66 corrupt header, 2 unknown format | 102 |
+| conformance/jpg | 98 | 20 | 26 corrupt, 28 unknown format, 4 too many pixels (incl. a 1.35-gigapixel bomb) | 20 |
+| conformance/tif | 165 | 40 | 56 corrupt, 4 unknown, 4 too many pixels, 3 too many frames | 58 |
+| conformance/gif | 20 | 14 | 3 corrupt, 2 unknown, 1 too many frames (518 frames) | 0 |
+
+- **The loader allow-list works.** NetVips.Native ships SVG (librsvg), UltraHDR, CSV, matrix and vips-native loaders beyond the six image formats we accept. `Operation.Block("VipsForeignLoad", true)` plus unblocking JPEG, PNG, GIF, WebP, TIFF and HEIF closes them off; a test confirms that SVG can't be loaded even directly. **For the corporate service:** block untrusted loaders explicitly; don't rely on format sniffing alone.
+- **Camera RAW detection needs care.** The first rule ("camera maker + SubIFDs") flagged 2 legitimate TIFFs: one from a Canon 20D via Photoshop and one from a Motorola phone. The precise signals are: Canon's CR2 marker, DNGVersion, CFA/LinearRaw sensor data in IFD0, or an IFD0 marked as a reduced-size image together with SubIFDs (NEF/ARW). Now 4 of 4 RAW files are caught and 0 of 165 conformance TIFFs are flagged falsely.
+- **Format sniffing plus a loader check:** the loader libvips picks must match the format the bytes declare.
+- **Header-only limits stop decompression bombs before any pixels are decoded,** including the 1.35-gigapixel JPEG and the 518-frame GIF.
+
+**Strictness** (decided: strict). On the conformance suite: strict accepts 158 files, `Truncated` 216 and lenient (`None`) 271. Of the 87 PNGs that come with expected output, meaning a decoder should handle them, strict decodes 80, `Truncated` 81 and lenient 82; 5 fail even in lenient mode (libpng limitations). Lenient mode also lets 55 deliberately corrupted PNGs through as partial or garbled images.
+
+**Memory and time per decode strategy.** Each image × strategy runs in its own process, measured as peak resident memory above the level after warm-up. The pipeline is intake → decode → downscale to 1600 px wide → WebP q75 (effort 6), so the WebP encode of the output is included and sets a floor of about 95–110 MB.
+
+| Input | Full: ms / peak MB | ThumbnailLinear: ms / peak MB | Thumbnail (shrink-on-load): ms / peak MB |
+| --- | --- | --- | --- |
+| Phone, 15.9 MP, landscape (2 photos) | 354–378 / 329–333 | 457–466 / 205 | 310–338 / 113–123 |
+| Phone, 9.1 MP, landscape (2) | 346–388 / 235–261 | 423–470 / 157–177 | 330–364 / 95–106 |
+| Phone, 5.0–8.9 MP, rotated portrait (4) | 450–554 / 93–112 | 512–674 / 115–147 | 467–540 / 102–114 |
+| Map, 67.3 MP JPEG | 962 / 333 | 1,349 / 535 | 882 / 129 |
+| PNG graphics, 0.04–1.5 MP | 8–295 / 1–39 | 10–285 / 1–48 | 10–300 / 1–49 |
+
+- **Shrink-on-load keeps memory nearly flat:** 95–130 MB for every JPEG photo up to 67 MP, mostly the output encode. Without it, peak memory reaches 235–333 MB on 9–16 MP landscape photos and 333–535 MB on the 67 MP map. The rotated portrait photos stay low with every strategy. Rotation is therefore not the driver; the difference likely comes from linear-light float buffering at larger shrink factors (landscape 3.3×, portrait 1.9×), but that's not confirmed. PNG gains nothing, because PNG has no reduced-size decoding.
+- **Linear light costs time and memory:** ThumbnailLinear is the slowest (about 1.2–1.4× Full) and peaks highest on the map.
+- **Linear light isn't simply better.** On the map, gamma-space shrink-on-load keeps thin dark lines, text and the red roads legible, while linear light washes them out and lightens the image (mean 161 against 167). Measured against each other, the two differ hugely on the map (SSIMULACRA2 23.9) and little on photos (87–95). Linear light is physically correct for averaging light in photos; gamma space preserves line weight in line art and text.
+- **Measuring method matters:** within one process, memory kept from earlier images hid most of the cost of later ones (the same photo showed 79 MB in one run and 228 MB in another). Peak-memory figures need one process per image.
+
+**For the corporate service (Q17 and App Service sizing):**
+- With shrink-on-load, plan about 130 MB per concurrent job plus runtime overhead; a 40 MP limit is then cheap.
+- Without it, peak memory doesn't scale cleanly with megapixels: 21–29 MB per MP on the 9–16 MP landscape photos, but 5–8 MB per MP on the 67 MP map, with absolute peaks of 235–535 MB. Plan about 0.5–1 GB per concurrent job, and confirm it with a load test.
+- Cap concurrency per instance from that figure, not from CPU count.
+
 
 **Answer:**
 - Searching each image for the smallest file that meets a target score saves 7–29% over the lowest fixed quality setting that meets the target on every image.

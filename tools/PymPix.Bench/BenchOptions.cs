@@ -52,6 +52,9 @@ internal sealed record BenchOptions
 
     public NetVips.Enums.FailOn FailOn { get; init; } = NetVips.Enums.FailOn.Error;
 
+    /// <summary>Override the per-frame pixel limit (and lift the dimension limit) for --intake.</summary>
+    public long? MaxPixels { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -78,6 +81,8 @@ internal sealed record BenchOptions
           --decode-compare      Compare decode strategies (Full, ThumbnailLinear, Thumbnail)
           --strategy <name>     Decode strategy for --intake (default Full)
           --fail-on <level>     Decoder strictness: error (default), truncated, warning or none
+          --max-pixels <n>      Override the per-frame pixel limit for --intake
+          (--images may be a single file for --intake: one image per process gives clean memory figures)
           (--width defaults to 1600 in both modes)
 
         Analysis:
@@ -118,6 +123,7 @@ internal sealed record BenchOptions
                     case "--sweep": options = options with { SweepCsv = Next() }; break;
                     case "--intake": options = options with { Intake = true }; break;
                     case "--decode-compare": options = options with { DecodeCompare = true }; break;
+                    case "--max-pixels": options = options with { MaxPixels = long.Parse(Next(), CultureInfo.InvariantCulture) }; break;
                     case "--fail-on": options = options with { FailOn = Enum.Parse<NetVips.Enums.FailOn>(Next(), ignoreCase: true) }; break;
                     case "--strategy": options = options with { Strategy = Enum.Parse<PymPix.Core.Intake.DecodeStrategy>(Next(), ignoreCase: true) }; break;
                     case "-h" or "--help": return null;
