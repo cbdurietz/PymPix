@@ -6,7 +6,7 @@ Measured results from the pre-study, newest step first. Each entry states the se
 
 **Answer:** jpegtran does what the "strip on storage" decision needs. It rotates by the EXIF orientation and drops EXIF, XMP and IPTC while keeping the ICC profile, without decoding the image. The pixel data is provably unchanged, and files get 1–9% smaller depending on the build. Re-encoding instead costs 9–15 SSIMULACRA2 points even at q95, and the files are often larger. Two conditions apply:
 - Run it only on files that passed strict intake.
-- Decide what to do when a lossless rotation isn't possible, which happened with odd image sizes, not with phone photos.
+- When a lossless rotation isn't possible (odd image sizes, not phone photos), keep the orientation as an EXIF tag instead; tested and correct in libvips and Chrome.
 
 Setup:
 - `PymPix.Bench --strip` in the bench image (now with mozjpeg's jpegtran and Ubuntu's libjpeg-turbo 2.1.5 jpegtran).
@@ -16,7 +16,7 @@ Setup:
   - the 67 MP map
   - 98 conformance JPEGs
   - 32 synthetic JPEGs: one photo in all 8 orientations, 768×512 (block-aligned) and 765×509 (not), 4:2:0 and 4:4:4
-- Raw data: `bench-out-strip/strip.csv`.
+- Raw data: `bench-out-strip/strip.csv`; orientation-only fallback in `bench-out-strip-fallback/` (`fallback.csv`, `chrome.txt`).
 
 **Correctness:**
 - **Lossless, proven:** for all 40 rotated outputs made with `-perfect`, undoing the rotation with jpegtran gives a file byte-identical to the original rewritten without markers. jpegtran rearranges the compressed blocks; it never decodes.
@@ -27,7 +27,12 @@ Setup:
 **When lossless rotation isn't possible:** JPEG stores 8×8 or 16×16 blocks. When the width or height isn't a multiple of the block size, the partial edge blocks can't be moved, and `-perfect` refuses.
 - All 8 phone photos (2592×1944 to 5312×2988, including 2 that need a 270° rotation) and the map rotated perfectly.
 - At 765×509, 6 of 8 orientations failed `-perfect` (all except none and transpose). `-trim` then cuts up to 13 px (4:2:0) or 5 px (4:4:4) from one or two edges. That's a content change, if a small one.
-- Better fallback: copy without rotating, and write a minimal EXIF block that contains only the orientation tag. Browsers apply it (CSS `image-orientation: from-image` has been the default since 2020), and libvips' autorotate handles it in the pipeline. This needs a tool that can write a single tag (for example exiftool); not tested here.
+- **Better fallback, tested: keep the orientation as an EXIF tag.** jpegtran `-copy icc` without a transform strips everything, then `exiftool -n -Orientation=<n>` writes a new EXIF block. Tested on all 32 rotated files (4 phone photos, 28 synthetic, including the 12 where `-perfect` fails):
+  - **What gets written:** 100 bytes. exiftool adds four "mandatory" IFD0 tags next to Orientation: XResolution, YResolution, ResolutionUnit (copied from the JFIF density) and YCbCrPositioning. Nothing identifying; no XMP or IPTC; ICC profile byte-identical.
+  - **Pipeline:** libvips reads the orientation back in 32 of 32 files, and its autorotate gives pixels identical to rotating the original (difference 0, since nothing was transformed).
+  - **Browser:** headless Chrome 158 draws all 32 at the rotated dimensions, pixel-identical to the libvips reference. As a control, the same files without the tag render unrotated or mirrored (mean difference 47–67 levels). Only Chromium was tested; Firefox and Safari also apply EXIF orientation by default, but that wasn't checked here.
+  - **Cost:** jpegtran 3–70 ms plus exiftool about 100–125 ms per file, mostly Perl start-up. exiftool is a Perl package (`libimage-exiftool-perl`); writing a fixed 1-tag EXIF segment in code would avoid the dependency and the start-up time.
+  - **Knock-on effect in the API:** the "never larger than the original" guardrail refuses originals with any EXIF, so it would skip these files. It should allow EXIF that holds only these five IFD0 tags.
 
 **Damaged files:** jpegtran exits with code 2 when it wrote output but the decoder warned.
 - **Harmless case:** 2 of my Samsung phone photos warn ("Invalid SOS parameters for sequential JPEG") and come out fine and lossless. Treating exit code 2 as failure would wrongly reject them.
@@ -54,7 +59,7 @@ Setup:
 - Phone originals are already high quality, so one re-encode costs a visible generation of quality (90 is about "visually lossless"), and every later output is made from the worse copy. On the map, q95 is even larger than the original.
 
 **For the corporate service:**
-- At upload: strict intake, then jpegtran `-copy icc -perfect` with the orientation's transform. Accept exit code 2 only for files that passed intake. If `-perfect` fails, keep the original orientation and write an orientation-only EXIF block rather than trimming or re-encoding.
+- At upload: strict intake, then jpegtran `-copy icc -perfect` with the orientation's transform. Accept exit code 2 only for files that passed intake. If `-perfect` fails, strip without rotating and write an orientation-only EXIF block (tested with exiftool: correct in libvips and Chrome) rather than trimming or re-encoding.
 - libjpeg-turbo's jpegtran (one apt package) is fast enough for any upload path. mozjpeg's saves 4–7% more storage at 4–5× the CPU.
 - Other formats need their own lossless route. PNG can be stripped by libvips (re-encoding PNG is lossless). WebP needs `webpmux -strip`, not a libvips re-encode, and HEIC has no tool chosen yet. None of these were tested here.
 
