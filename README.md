@@ -63,7 +63,7 @@ Without Docker: `dotnet run --project src/PymPix.Api` (or F5) starts on http://l
 
 Azurite's development connection string is public, so it isn't a secret; production should use a managed identity rather than a connection string.
 
-Query options: `w` and `h` (box; either may be omitted), `fit` (`auto`, `fit`/`contain`, `fill`/`cover`, `exact`; `auto` = `fill` with both sides, else `fit`), `crop` (for `fill`: `attention`, `entropy`, `centre`), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`; it must write the negotiated format, so pair it with `fmt=webp` or a WebP `Accept` header, or get 400 "Encoder mismatch"). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings, in any layer above: `SourceDir`, `MaxJobs`, `MaxQueue`, `EnableAvif`, `VipsConcurrency`, `VipsCacheMax`, `BlobConnectionString`, `SourceContainer`, `CacheContainer`, `CacheMaxAgeSeconds`, `CollapseRequests` (see `src/PymPix.Api/ApiOptions.cs`).
+Query options: `w` and `h` (box; either may be omitted), `fit` (`auto`, `fit`/`contain`, `fill`/`cover`, `exact`; `auto` = `fill` with both sides, else `fit`), `crop` (for `fill`: `attention`, `entropy`, `centre`), `fp` (focal point `x,y` as fractions of the upright image; overrides `crop` and any stored focal point), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`; it must write the negotiated format, so pair it with `fmt=webp` or a WebP `Accept` header, or get 400 "Encoder mismatch"). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings, in any layer above: `SourceDir`, `MaxJobs`, `MaxQueue`, `EnableAvif`, `VipsConcurrency`, `VipsCacheMax`, `BlobConnectionString`, `SourceContainer`, `CacheContainer`, `CacheMaxAgeSeconds`, `CollapseRequests` (see `src/PymPix.Api/ApiOptions.cs`).
 
 ### Local stack with Blob cache and edge (step 5)
 
@@ -74,6 +74,8 @@ docker compose -f deploy/local/docker-compose.yml up -d
 ```
 
 API on 8090 (8091 without request collapsing); edges on 8081 (URL key), 8082 (Vary honoured) and 8083 (normalised key with outage fallback). `/img` responses carry `X-PymPix-Cache` (hit, miss, shared) and the edge adds `X-Edge-Cache`.
+
+A focal point can also be stored with the source: Blob metadata `focalpoint` = `0.3,0.4`, or a sidecar file `photo.jpg.focalpoint` holding `0.3,0.4` next to the image in `SourceDir`. Either changes the source version, so cached outputs are replaced.
 
 External tools are found on PATH; `PYMPIX_TOOL_<NAME>` (for example `PYMPIX_TOOL_CJPEG`) overrides one.
 

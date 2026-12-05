@@ -2,9 +2,9 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
-## Smart crop, height and fit
+## Smart crop, focal points, height and fit
 
-**Answer:** height, fit and crop fit into the same single libvips `thumbnail` call, so shrink-on-load still works and smart crop runs on the already shrunk image. It's cheap: attention adds 4–12 ms per request. It is not reliable, though. Attention clearly beats a centre crop when one subject sits off-centre, but it has no idea what a face is: it chases skin tones and saturated colour, and sometimes cuts faces or drops one of two subjects. Entropy fails differently, and neither wins consistently. For images where the crop matters, an editor-set focal point is the reliable option.
+**Answer:** height, fit and crop fit into the same single libvips `thumbnail` call, so shrink-on-load still works and smart crop runs on the already shrunk image. It's cheap: attention adds 4–12 ms per request. It is not reliable, though. Attention clearly beats a centre crop when one subject sits off-centre, but it has no idea what a face is: it chases skin tones and saturated colour, and sometimes cuts faces or drops one of two subjects. Entropy fails differently, and neither wins consistently. Focal points, now built, fixed every attention failure that was tried.
 
 **What's built:**
 - `w`, `h`, `fit` and `crop` in the API, all part of the cache key.
@@ -47,11 +47,24 @@ Setup:
 - **Busy scenes** (motocross): every mode gives an acceptable crop, because there's no single subject.
 - With a square source and a square box there is no slack, so all modes are identical.
 
+**Focal points** (added after the run above):
+- `fp=x,y` in the query, as fractions of the upright image. Otherwise the point stored with the source applies: Blob metadata `focalpoint`, or a `<image>.focalpoint` sidecar in the folder store. The query wins over the stored point.
+- The point used is part of the cache key. Storing it as Blob metadata changes the ETag, and the sidecar's time is part of the folder store's version, so cached outputs follow an edit.
+- Still one `thumbnail` call: it scales the image to cover the box, then a plain crop centred on the point, clamped to the edges. There's no image analysis, so it costs about the same as `fit` (not measured separately). Small sources keep the box's shape, as with smart crop.
+- Tried on the four crops where attention failed, with points read off the contact sheets:
+  - The child's 9:16 portrait keeps the whole face, including the painted eye.
+  - The woman's square portrait keeps the hat and face.
+  - The parrots keep both heads.
+  - The product's 9:16 crop keeps the box text.
+- An unreadable stored point is ignored, and the crop falls back to attention rather than failing.
+- Tests: `ResizeTests` (crop around the point, clamping, orientation, small sources), `ResizeRequestTests` (parsing, cache key) and `StoredFocalPointTests` (sidecar, query override, cache key follows edits).
+
 **For the corporate service:**
 - Keep the one-call design: size, fit and crop in a single `thumbnail`, so smart crop costs only a few milliseconds.
 - Don't rely on smart crop for people or editorial images. Store a focal point per source image (set by an editor, or by a face detector if one is added later), crop around it, and use attention only as a fallback when no focal point exists.
 - Define what `fill` does with small sources. Keeping the box's shape without upscaling worked better for layouts than libvips' default.
-- Not built yet: focal points, and the "sharpen lightly" step from the design. Neither has been measured.
+- An editor interface for setting focal points is the missing piece; the storage format (Blob metadata) is ready for it.
+- Not built yet: the "sharpen lightly" step from the design.
 
 ## Follow-up: lossless metadata stripping for stored WebP originals (webpmux)
 

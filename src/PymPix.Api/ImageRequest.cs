@@ -7,7 +7,7 @@ namespace PymPix.Api;
 
 /// <summary>
 /// Options from the query string: w and h (box), fit (auto, fit, fill, exact), crop (attention,
-/// entropy, centre; for fill), fmt (auto, jpeg, webp, png, avif),
+/// entropy, centre; for fill), fp (focal point x,y in 0–1; overrides crop), fmt (auto, jpeg, webp, png, avif),
 /// q (fixed quality), target + metric (quality search), encoder (override, e.g. cwebp).
 /// </summary>
 public sealed record ImageRequest(
@@ -19,15 +19,16 @@ public sealed record ImageRequest(
     string? Encoder,
     int? Height = null,
     FitMode Fit = FitMode.Auto,
-    CropMode Crop = CropMode.Attention)
+    CropMode Crop = CropMode.Attention,
+    FocalPoint? Focus = null)
 {
     public bool AutoFormat => Format is null;
 
-    public ResizeSpec Resize => new(Width, Height, Fit, Crop);
+    public ResizeSpec Resize => new(Width, Height, Fit, Crop, Focus);
 
     /// <summary>Normalized options, for cache keys and ETags.</summary>
     public string Key => string.Create(CultureInfo.InvariantCulture,
-        $"w={Width};h={Height};fit={Fit};crop={Crop};fmt={Format?.ToString() ?? "auto"};q={Quality};t={Target};m={Metric};e={Encoder}");
+        $"w={Width};h={Height};fit={Fit};crop={Crop};fp={Focus};fmt={Format?.ToString() ?? "auto"};q={Quality};t={Target};m={Metric};e={Encoder}");
 
     public static ImageRequest? Parse(IQueryCollection query, out string? error)
     {
@@ -70,7 +71,11 @@ public sealed record ImageRequest(
                 var other => throw new FormatException($"unknown crop '{other}'"),
             };
 
-            return new ImageRequest(width, format, quality, target, metric, encoder, height, fit, crop);
+            FocalPoint? focus = query["fp"] is { Count: > 0 } fp
+                ? FocalPoint.TryParse(fp.ToString()) ?? throw new FormatException($"fp must be x,y with both in 0–1, not '{fp}'")
+                : null;
+
+            return new ImageRequest(width, format, quality, target, metric, encoder, height, fit, crop, focus);
         }
         catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentOutOfRangeException)
         {

@@ -30,8 +30,36 @@ public enum CropMode
     Centre,
 }
 
-/// <summary>The requested output box. Null sides are unconstrained; nothing but <see cref="FitMode.Exact"/> upscales.</summary>
-public sealed record ResizeSpec(int? Width, int? Height, FitMode Fit = FitMode.Auto, CropMode Crop = CropMode.Attention)
+/// <summary>
+/// The point a <see cref="FitMode.Fill"/> crop is centred on, as fractions (0–1) of the upright
+/// image's width and height. Set per image by an editor; the crop is clamped to the image edges.
+/// </summary>
+public readonly record struct FocalPoint(double X, double Y)
+{
+    public override string ToString() => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{X:0.###},{Y:0.###}");
+
+    /// <summary>Parses "x,y" with both in 0–1; null for anything else.</summary>
+    public static FocalPoint? TryParse(string? text)
+    {
+        var parts = text?.Split(',', StringSplitOptions.TrimEntries);
+        if (parts is not { Length: 2 }
+            || !double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x)
+            || !double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y)
+            || x is < 0 or > 1 || y is < 0 or > 1)
+        {
+            return null;
+        }
+
+        // Rounded to what the cache key shows, so equal keys always mean equal crops.
+        return new FocalPoint(Math.Round(x, 3), Math.Round(y, 3));
+    }
+}
+
+/// <summary>
+/// The requested output box. Null sides are unconstrained; nothing but <see cref="FitMode.Exact"/> upscales.
+/// A <see cref="Focus"/> point, when set, decides a <see cref="FitMode.Fill"/> crop instead of <see cref="Crop"/>.
+/// </summary>
+public sealed record ResizeSpec(int? Width, int? Height, FitMode Fit = FitMode.Auto, CropMode Crop = CropMode.Attention, FocalPoint? Focus = null)
 {
     public static ResizeSpec Original { get; } = new(null, null);
 

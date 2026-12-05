@@ -75,18 +75,22 @@ public sealed class ImageService(
         : ImagePipeline.Accepts(accept, "image/webp") ? "webp"
         : "legacy";
 
-    /// <summary>Returns null when the source doesn't exist.</summary>
-    public async Task<(SourceInfo Source, string Key)?> ResolveAsync(string path, ImageRequest request, string? accept, CancellationToken ct)
+    /// <summary>
+    /// Returns null when the source doesn't exist. The returned request carries the focal point that
+    /// applies: the query's fp if given, else the one stored with the source; the key includes it.
+    /// </summary>
+    public async Task<(SourceInfo Source, string Key, ImageRequest Request)?> ResolveAsync(string path, ImageRequest request, string? accept, CancellationToken ct)
     {
         if (!ISourceStore.IsSafe(path) || await sources.GetInfoAsync(path, ct) is not { } source)
         {
             return null;
         }
 
+        request = request.Focus is null && source.Focus is { } stored ? request with { Focus = stored } : request;
         var acceptClass = request.AutoFormat ? AcceptClass(accept) : "-";
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"v1|{path}|{source.Version}|{request.Key}|{acceptClass}")));
-        return (source, key);
+        return (source, key, request);
     }
 
     public static string ETagFor(string key) => $"\"{key[..32]}\"";

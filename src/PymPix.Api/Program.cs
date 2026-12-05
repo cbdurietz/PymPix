@@ -130,7 +130,7 @@ app.MapPost("/optimize", async (HttpContext http) =>
     }
 });
 
-// URL contract: /img/{path}?w=800&fmt=auto. Cached by source version + options + Accept class.
+// URL contract: /img/{path}?w=800&h=600&fit=fill&fmt=auto. Cached by source version + options + Accept class.
 app.MapGet("/img/{**path}", async (HttpContext http, string path) =>
 {
     if (images is null)
@@ -145,10 +145,12 @@ app.MapGet("/img/{**path}", async (HttpContext http, string path) =>
     }
 
     var accept = http.Request.Headers.Accept.ToString();
-    if (await images.ResolveAsync(path, request, accept, http.RequestAborted) is not ({ } source, { } key))
+    if (await images.ResolveAsync(path, request, accept, http.RequestAborted) is not ({ } source, { } key, { } resolved))
     {
         return Results.NotFound();
     }
+
+    request = resolved;   // with the source's stored focal point, if any
 
     var headers = http.Response.Headers;
     headers.CacheControl = $"public, max-age={options.CacheMaxAgeSeconds}";

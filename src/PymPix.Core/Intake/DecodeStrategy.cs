@@ -50,13 +50,16 @@ public static class ImageDecoder
     /// <summary>
     /// The request path: one gamma-space <c>thumbnail</c> call (shrink-on-load) that also fits or
     /// crops to the box, so smart crop runs on the already shrunk image. Orientation is applied
-    /// first (see <see cref="AppliesOrientation"/>), so the box refers to the upright image.
+    /// first (see <see cref="AppliesOrientation"/>), so the box and any focal point refer to the
+    /// upright image. With a focal point, thumbnail only scales to cover the box and the window
+    /// is cut around the point.
     /// </summary>
     public static Image Decode(byte[] data, ResizeSpec spec, Enums.FailOn failOn = Enums.FailOn.Error)
     {
         var rotate = AppliesOrientation(FormatSniffer.Detect(data));
         var fit = spec.EffectiveFit;
         var (width, height) = (spec.Width ?? Unbounded, spec.Height ?? Unbounded);
+        var (thumbW, thumbH) = (width, height);
         if (fit == FitMode.Fill)
         {
             // Cover keeps the box's shape even when the source is smaller than the box: shrink the
@@ -66,18 +69,36 @@ public static class ImageDecoder
             var (srcW, srcH) = swap ? (header.Height, header.Width) : (header.Width, header.Height);
             var scale = Math.Min(1.0, Math.Min((double)srcW / width, (double)srcH / height));
             (width, height) = (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
+            (thumbW, thumbH) = (width, height);
+
+            if (spec.Focus is not null)
+            {
+                // Scale so the binding side matches the box and the other overflows.
+                var sourceWider = (long)srcW * height > (long)srcH * width;
+                (thumbW, thumbH) = sourceWider ? (Unbounded, height) : (width, Unbounded);
+            }
         }
 
         using var img = Image.ThumbnailBuffer(data,
-            width: width,
-            height: height,
+            width: thumbW,
+            height: thumbH,
             size: fit == FitMode.Exact ? Enums.Size.Force : Enums.Size.Down,
-            crop: fit == FitMode.Fill ? spec.Interesting : Enums.Interesting.None,
+            crop: fit == FitMode.Fill && spec.Focus is null ? spec.Interesting : Enums.Interesting.None,
             noRotate: !rotate,
             linear: false,
             outputProfile: "srgb",
             failOn: failOn);
-        return ImageNormalizer.Normalize(img, rotate).CopyMemory();
+        using var normalized = ImageNormalizer.Normalize(img, rotate);
+        if (fit != FitMode.Fill || spec.Focus is not { } focus)
+        {
+            return normalized.CopyMemory();
+        }
+
+        var (w, h) = (Math.Min(width, normalized.Width), Math.Min(height, normalized.Height));
+        var left = Math.Clamp((int)Math.Round(focus.X * normalized.Width - w / 2.0), 0, normalized.Width - w);
+        var top = Math.Clamp((int)Math.Round(focus.Y * normalized.Height - h / 2.0), 0, normalized.Height - h);
+        using var window = normalized.Crop(left, top, w, h);
+        return window.CopyMemory();
     }
 
     private static Image FullDecode(byte[] data, int width, Enums.FailOn failOn, bool rotate)

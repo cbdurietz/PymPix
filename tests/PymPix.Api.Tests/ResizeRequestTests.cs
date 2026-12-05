@@ -65,6 +65,23 @@ public class ResizeRequestTests
         Assert.Equal(400, ex.Status);
     }
 
+    [Theory]
+    [InlineData("fp=0.5", "fp must be")]
+    [InlineData("fp=2,0.5", "fp must be")]
+    public void Rejects_bad_focal_points(string query, string message)
+    {
+        Assert.Null(Parse(query, out var error));
+        Assert.Contains(message, error);
+    }
+
+    [Fact]
+    public void Focal_point_is_part_of_the_cache_key()
+    {
+        Assert.NotEqual(Parse("w=200&h=200&fp=0.2,0.5", out _)!.Key, Parse("w=200&h=200&fp=0.8,0.5", out _)!.Key);
+        Assert.NotEqual(Parse("w=200&h=200", out _)!.Key, Parse("w=200&h=200&fp=0.5,0.5", out _)!.Key);
+        Assert.Equal(Parse("w=200&h=200&fp=0.2,0.5", out _)!.Key, Parse("w=200&h=200&fp=0.2000,0.50", out _)!.Key);
+    }
+
     [Fact]
     public void Options_are_part_of_the_cache_key()
     {
