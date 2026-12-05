@@ -90,6 +90,9 @@ internal sealed record BenchOptions
     /// <summary>Light sharpening after downscale: strengths, cost, size, zoomed contact sheets.</summary>
     public bool Sharpen { get; init; }
 
+    /// <summary>Quality search with and without sharpening: does the search win back the bytes?</summary>
+    public bool SharpenSearch { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -142,6 +145,8 @@ internal sealed record BenchOptions
                                 attention crop: window position, cost against fit, contact sheets in <out>/sheets
           --sharpen             Every image under --images downscaled to 400 and 800 px, then sharpened at several
                                 strengths: cost, file size, edge strength, zoomed contact sheets in <out>/sheets
+          --sharpen-search      The same downscales without and with default sharpening, quality-searched (WebP, JPEG;
+                                DSSIM 0.0025 and SSIMULACRA2 80): chosen quality and bytes at the same target
 
         Analysis:
           PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
@@ -198,6 +203,7 @@ internal sealed record BenchOptions
                     case "--strip-webp": options = options with { StripWebp = true }; break;
                     case "--crop": options = options with { Crop = true }; break;
                     case "--sharpen": options = options with { Sharpen = true }; break;
+                    case "--sharpen-search": options = options with { SharpenSearch = true }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }

@@ -36,6 +36,7 @@ dotnet run --project tools/PymPix.Bench -- --summarize bench-out-linux/results.c
 docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-crop:/out" pympix-bench --crop --images /images/kodak,/images/product --out /out
 
 # Sharpening after downscale: none, light, libvips default, strong; zoomed contact sheets in bench-out-sharpen/sheets
+# (--sharpen-search instead: quality search with and without sharpening, bytes at the same target)
 docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-sharpen:/out" pympix-bench --sharpen --images /images/kodak,/images/product --out /out
 
 # Lossless JPEG stripping with jpegtran (follow-up); --strip-source adds synthetic files in all 8 orientations

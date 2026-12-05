@@ -5,6 +5,8 @@ using NetVips;
 using PymPix.Core;
 using PymPix.Core.Encoding;
 using PymPix.Core.Intake;
+using PymPix.Core.Metrics;
+using PymPix.Core.Search;
 
 namespace PymPix.Bench;
 
@@ -100,6 +102,90 @@ internal static class SharpenCommand
         }
 
         var path = Path.Combine(options.OutDir, "sharpen.csv");
+        await File.WriteAllTextAsync(path, csv.ToString());
+        Console.WriteLine(path);
+        return 0;
+    }
+
+    /// <summary>
+    /// Does quality search win back the bytes sharpening adds? For each downscaled image, without
+    /// sharpening and with the light and default settings, search WebP and JPEG to the same targets. Each search scores
+    /// against its own input, as the pipeline does.
+    /// </summary>
+    public static async Task<int> RunSearchAsync(BenchOptions options)
+    {
+        Directory.CreateDirectory(options.OutDir);
+        var scratch = Path.Combine(Path.GetTempPath(), "pympix-sharpen-search", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
+        var targets = new List<(IQualityScorer Scorer, double Target)>();
+        if (DssimScorer.TryCreate() is { } dssim)
+        {
+            targets.Add((dssim, 0.0025));
+        }
+
+        if (Ssimulacra2Scorer.TryCreate() is { } s2)
+        {
+            targets.Add((s2, 80));
+        }
+
+        if (targets.Count == 0)
+        {
+            Console.Error.WriteLine("Neither dssim nor ssimulacra2 found");
+            return 1;
+        }
+
+        IImageEncoder[] encoders = [new VipsWebpEncoder(), new VipsJpegEncoder()];
+        var variants = Variants.Where(v => v.Name is "none" or "light" or "vips-default").ToArray();
+        var csv = new StringBuilder("file,width,shrink,variant,encoder,metric,target,quality,bytes,score,reached,encodes\n");
+
+        foreach (var dir in options.ImagesDir.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+            {
+                var name = Path.GetRelativePath(Path.GetDirectoryName(dir.TrimEnd('/', '\\'))!, file).Replace('\\', '/');
+                var data = await File.ReadAllBytesAsync(file);
+                var intake = ImageIntake.Check(data, ImageLimits.Default);
+                if (!intake.Accepted || intake.Frames > 1)
+                {
+                    continue;
+                }
+
+                Console.WriteLine(name);
+                foreach (var width in Widths)
+                {
+                    using var resized = ImageDecoder.Decode(data, new ResizeSpec(width, null, FitMode.Fit));
+                    if ((long)resized.Width * resized.Height >= (long)intake.Width * intake.Height)
+                    {
+                        continue;
+                    }
+
+                    var shrink = (double)Math.Max(intake.Width, intake.Height) / Math.Max(resized.Width, resized.Height);
+                    foreach (var v in variants)
+                    {
+                        using var input = Apply(resized, v);
+                        using var reference = MetricImage.From(input, scratch);
+                        foreach (var encoder in encoders)
+                        {
+                            foreach (var (scorer, target) in targets)
+                            {
+                                var result = QualitySearch.Bisect(encoder, input,
+                                    bytes =>
+                                    {
+                                        using var distorted = MetricImage.Decode(bytes, scratch);
+                                        return scorer.Score(reference, distorted);
+                                    },
+                                    s => scorer.Meets(s, target));
+                                csv.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                                    $"{name},{width},{shrink:0.00},{v.Name},{encoder.Name},{scorer.Name},{target},{result.Quality},{result.Bytes.Length},{result.Score:0.#####},{result.Reached},{result.Encodes}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Directory.Delete(scratch, recursive: true);
+        var path = Path.Combine(options.OutDir, "sharpen-search.csv");
         await File.WriteAllTextAsync(path, csv.ToString());
         Console.WriteLine(path);
         return 0;

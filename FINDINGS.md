@@ -4,7 +4,7 @@ Measured results from the pre-study, newest step first. Each entry states the se
 
 ## Light sharpening after downscale
 
-**Answer:** libvips `sharpen` with its own defaults (sigma 0.5, m1 0, m2 3) gives visibly crisper texture without halos, for about 5 ms per image. Its real cost is file size: about 7–13% more bytes at the same quality setting. It's built and on by default, applied only after a real downscale.
+**Answer:** libvips `sharpen` with its own defaults (sigma 0.5, m1 0, m2 3) gives visibly crisper texture without halos, for about 5 ms per image. Its real cost is file size: about 7–13% more bytes at the same quality setting, and **quality search doesn't win that back: at the same target, sharpened images need 9–16% more bytes**, because a sharper image takes more bytes to reproduce faithfully. Light sharpening costs 3–4% under search but is barely visible. It's built and on by default, applied only after a real downscale.
 
 Setup:
 - `PymPix.Bench --sharpen` in the bench image: the same 37 images, downscaled through the request path (`fit`): all of them to 400 px wide, and the 9 large enough also to 800 px (46 cases; sizes that wouldn't shrink the image are skipped).
@@ -31,6 +31,18 @@ Setup:
 - With sigma 0.5 it only acts on very fine detail. A hard edge changed by up to 28 levels and an edge blurred 0.7 px by 5, but an edge blurred 1.5 px or more was not changed at all. It restores crispness; it can't rescue a blurry image.
 - m1 0 doesn't protect against strong noise: pixel-to-pixel jumps above the threshold count as edges, and noise with sigma 30 changed by up to 48 levels. After a real downscale, noise is mostly averaged away, which is one reason to sharpen only after shrinking.
 
+**With quality search** (`PymPix.Bench --sharpen-search`, the same 46 downscales, searched without sharpening, with light and with the default; WebP and JPEG; DSSIM ≤ 0.0025 and SSIMULACRA2 ≥ 80; each search scores against its own input, as the pipeline does; raw data `bench-out-sharpen/sharpen-search.csv`):
+
+| | WebP, DSSIM | WebP, SSIMULACRA2 | JPEG, DSSIM | JPEG, SSIMULACRA2 |
+| --- | ---: | ---: | ---: | ---: |
+| light: bytes vs none (median, 10th–90th percentile) | +3.9% (0–7) | +4.3% (1–8) | +4.0% (1–14) | +3.4% (1–20) |
+| default: bytes vs none | +10.5% (4–17) | +8.8% (1–16) | +15.5% (2–27) | +15.1% (5–27) |
+| default: quality chosen vs none (median) | same | same | +2 | +2 |
+
+- The search doesn't choose a lower quality for the sharper image. For JPEG it chooses a higher one, so the gap grows from +7% at fixed q80 to +15%. Only 4 of 184 default-sharpened searches came out smaller than without sharpening (WebP, SSIMULACRA2).
+- That's the expected direction: the metric compares each encode with its own input, and a sharpened input has more fine detail to reproduce.
+- 5 searches missed the target at q95: the two graphics as JPEG at SSIMULACRA2 80, with and without sharpening, as in step 2.
+
 **What's built:**
 - `ImageDecoder.Decode` sharpens after resizing and cropping (including focal crops), but only when the image was shrunk at least 1.2× (linear). Never after an upscale or at the original size, and not when `fill` only cropped a small source. The 1.2× threshold is a guess.
 - `PymPix:SharpenSigma`, `SharpenM1` and `SharpenM2` in configuration (default 0.5, 0, 3). Sigma 0 turns it off. The settings are part of the cache key, so changing them replaces cached outputs.
@@ -39,7 +51,7 @@ Setup:
 
 **For the corporate service:**
 - Sharpen lightly after downscaling: the default is a good starting point. Light isn't worth having, and strong is too much.
-- Count the size cost. 7–13% more bytes at a fixed quality is real, and quality search will partly win it back by choosing a lower quality for the sharper image (not measured). Decide with a quality search run, not by eye alone.
+- Count the size cost: it's larger with quality search than at a fixed quality. Sharpening is a trade of 9–16% more bytes for visibly crisper texture, not a free improvement.
 - Not measured: whether flat graphics should skip sharpening altogether, and where between 1× and 1.5× shrink it starts to help.
 
 ## Smart crop, focal points, height and fit
