@@ -1,6 +1,10 @@
 # Step 4: load tests against the API container. Each experiment starts a fresh container
 # limited to 4 CPUs and 8 GB (a large Container Apps replica) and drives it from the host
 # with PymPix.Bench --load. Results: bench-out-step4/load/load.csv plus memory over time.
+#
+# The FINDINGS figures were measured before Dockerfile.api set MALLOC_ARENA_MAX=2 and
+# VIPS_CONCURRENCY=1 (commit 0f187fd). Images built now run every experiment with those
+# settings unless an experiment overrides them.
 param([string[]] $Only)
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
