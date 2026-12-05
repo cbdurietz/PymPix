@@ -134,6 +134,8 @@ public sealed class VipsPngPaletteEncoder : VipsEncoder
             compression: 9,
             palette: true,
             q: quality,
-            effort: 10,
+            // Quantisation effort: 7 (libvips' default) matched 10 in bytes and score at about half the time
+            // (FINDINGS, palette PNG effort); 1–5 gave worse quality and larger files.
+            effort: 7,
             keep: Enums.ForeignKeep.None);
 }

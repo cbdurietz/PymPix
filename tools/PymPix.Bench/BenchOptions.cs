@@ -93,6 +93,9 @@ internal sealed record BenchOptions
     /// <summary>Quality search with and without sharpening: does the search win back the bytes?</summary>
     public bool SharpenSearch { get; init; }
 
+    /// <summary>Palette PNG at several quantisation efforts and zlib levels: time, bytes, score.</summary>
+    public bool PngEffort { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -147,6 +150,10 @@ internal sealed record BenchOptions
                                 strengths: cost, file size, edge strength, zoomed contact sheets in <out>/sheets
           --sharpen-search      The same downscales unsharpened, light and libvips default, quality-searched (WebP, JPEG;
                                 DSSIM 0.0025 and SSIMULACRA2 80): chosen quality and bytes at the same target
+
+        Encoder settings:
+          --png-effort          Palette PNG (q80) at quantisation effort 1, 3, 5, 7 and 10 and zlib level 6 and 9, each
+                                image at its own size and at 600 px: encode time, bytes and score against the input
 
         Analysis:
           PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
@@ -204,6 +211,7 @@ internal sealed record BenchOptions
                     case "--crop": options = options with { Crop = true }; break;
                     case "--sharpen": options = options with { Sharpen = true }; break;
                     case "--sharpen-search": options = options with { SharpenSearch = true }; break;
+                    case "--png-effort": options = options with { PngEffort = true }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }

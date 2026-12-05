@@ -53,6 +53,12 @@ if (options.Strip)
     return await StripCommand.RunAsync(options);
 }
 
+if (options.PngEffort)
+{
+    PymPix.Core.Intake.LoaderPolicy.ApplyDefault();
+    return await PngEffortCommand.RunAsync(options);
+}
+
 if (options.SharpenSearch)
 {
     PymPix.Core.Intake.LoaderPolicy.ApplyDefault();
