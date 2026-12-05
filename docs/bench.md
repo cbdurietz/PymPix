@@ -137,6 +137,16 @@ docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-sharpen:/out"
 - `--sharpen` writes `sharpen.csv` and zoomed contact sheets in `<out>/sheets`. Each sheet holds the most detailed tile of the image, at 3×, one column per strength.
 - `--sharpen-search` writes `sharpen-search.csv`.
 
+### Palette PNG settings
+
+```powershell
+docker run --rm -e VIPS_CONCURRENCY=1 -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-png-effort:/out" pympix-bench --png-effort --images /images/kodak,/images/graphics --out /out
+```
+
+- Encodes each image as palette PNG at q80 with quantisation effort 1, 3, 5, 7 and 10 and zlib compression 6 and 9. Images wider than 600 px are also resized to 600 px.
+- Writes `png-effort.csv` with the median time of 3 encodes, the bytes, and the score against the input (SSIMULACRA2, or SSIM with `--no-ssimulacra2`).
+- It's the basis for the encoder's effort 7.
+
 ## Timing benchmarks (BenchmarkDotNet)
 
 `tools/PymPix.Benchmarks` measures how long code paths take and how much they allocate, with BenchmarkDotNet's warm-up and statistics. `PymPix.Bench` answers "how many bytes at what quality"; this project answers "how fast is it", in a form you can compare between commits.

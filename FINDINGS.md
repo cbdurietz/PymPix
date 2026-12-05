@@ -2,15 +2,67 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: palette PNG effort
+
+**Answer:** libvips' palette PNG now uses quantisation effort 7 (libvips' default) instead of 10, its slowest.
+- On every image tried, effort 7 gave the same file size (within about 1%) and the same SSIMULACRA2 score (within about 1 point) at 56–75% of the time.
+- Lower efforts are a false economy: effort 1–5 gives larger files and lower scores.
+- It also explains why palette PNG looked slow in the benchmarks. Quantisation time depends on the colours in the image, not its pixel count, so the earlier predictions scaled from step 1 by pixel count were wrong.
+
+Setup:
+- `PymPix.Bench --png-effort` in the bench image, Linux, one libvips thread (`VIPS_CONCURRENCY=1`), 4 CPUs.
+- Images: all 24 Kodak photos at their own size and, for landscapes, resized to 600×400 as the API would. Also the 3 product shots (550×550) and the 5 graphics.
+- Settings: palette PNG at q80, effort 1, 3, 5, 7 and 10, zlib compression 6 and 9. Time is the median of 3 encodes.
+- Scored with SSIMULACRA2 against the encoder's input.
+- Raw data: `bench-out-png-effort/png-effort.csv`.
+- The Docker images were rebuilt and smoke-tested during the last few minutes of the run, so some late timings were contended. The medians and ratios below barely move without those images.
+
+**Effort 7 against effort 10** (compression 9; ratio and difference per image, then the median; worst case in brackets):
+
+| Images | n | Median ms, effort 10 → 7 | Time | Bytes | SSIMULACRA2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kodak 768×512, own size | 18 | 343 → 187 | ×0.68 | ×1.002 (×1.011) | −0.10 (−1.1) |
+| Kodak resized to 600×400 | 18 | 518 → 270 | ×0.56 | ×1.004 (×1.007) | +0.01 (−1.2) |
+| Kodak 512×768, own size | 6 | 211 → 157 | ×0.71 | ×1.002 (×1.004) | −0.19 (−0.5) |
+| Product shots 550×550 | 3 | 236 → 133 | ×0.61 | ×1.005 (×1.006) | −0.38 (−1.3) |
+| Graphics | 5 | 32 → 24 | ×0.75 | ×1.001 (×1.007) | +0.26 (−0.2) |
+
+**Lower efforts:**
+- Effort 1 and 3 produced identical files: libvips maps both to the same libimagequant speed.
+- Against effort 10, effort 1 is 3–10× faster on photos, but the files are larger (about 10% on Kodak, 30% on the product shots), and Kodak scores 3–4 points lower. The worst Kodak image lost 9 points, and the worst graphic 34.
+- Effort 5 is in between: about 6% larger on Kodak and 14% on graphics, with single images up to 9 points worse.
+- Neither is worth it.
+
+**Compression 6 against 9** (zlib level, at effort 7): up to 7% faster but 3–5% larger. Compression stays at 9, because the zlib step is a small part of the time.
+
+**Why the earlier predictions were wrong:**
+- At effort 10, the 600×400 resized Kodak images took *longer* than the same images at their own 768×512 (median 518 against 343 ms across the same 18 images). For kodim23 it was 701 against 517 ms.
+- Resampling blends neighbouring pixels, which probably gives the quantiser more distinct colours to choose from. Either way, the time doesn't follow the pixel count.
+- So the BenchmarkDotNet entry's prediction (step 1's median scaled to 600×400) was meaningless, and so was the code review's correction of it (kodim23's step 1 time scaled down).
+- The benchmark's 605–700 ms was simply kodim23, resized, at effort 10.
+
+**Graphics are where palette PNG belongs.** At effort 7:
+- flat graphics take 3–24 ms (300×125, 600×443 and 605×447);
+- the two more photographic ones take 217 ms (600×400) and 582 ms (1500×1000).
+- On photos palette PNG scores poorly: kodim23 reaches only 66–69 at q80 and effort 7, so it's both slow and poor there. That fits step 1: palette PNG is the wrong format for photos.
+
+**What changed:** `VipsPngPaletteEncoder` uses `effort: 7` (was 10), with `compression: 9` unchanged. The API images were rebuilt. In the API image, a 600×400 palette PNG of kodim23 now encodes in about 380 ms, against 681 ms at effort 10 in the benchmark.
+
+**For the corporate service:**
+- Use libvips' default quantisation effort (7) for palette PNG. The maximum costs up to twice the time for nothing.
+- Keep palette PNG for flat graphics. On photographic content it's slow (0.2–0.6 s) and scores poorly, so the format choice should keep photos away from it, for example with a "photo or graphic" check before choosing PNG.
+- Don't predict encode times by scaling with pixel count for quantised formats. Measure on representative images.
+
 ## Follow-up: BenchmarkDotNet timings
 
 **Answer:** `tools/PymPix.Benchmarks` measures the code paths with BenchmarkDotNet (warm-up, 10 measured iterations, medians, managed allocations), so timings can be compared between commits.
 - With all cores, the numbers confirm the earlier measurements: attention crop adds about 5 ms to a plain fit, entropy about 15 ms, and light sharpening 4–8 ms.
 - Intake costs 0.06–0.3 ms; request parsing and the cache key take under a microsecond.
-- **In the Linux container with one libvips thread, as deployed:** a typical WebP request takes 70–110 ms, 1.4–2× the time with all cores.
+- **In the Linux container with one libvips thread, as deployed:** a typical WebP request takes 70–110 ms, about 1.4–1.5× the time with all cores.
+  - A 1200 px JPEG from the 12 MP source takes 2× as long, because decode and resize dominate it, and those steps use threads.
   - AVIF is hit hardest: 430 ms instead of 124 ms for a 600×400 image, because it's the only encoder that uses libvips' threads.
   - JPEG, WebP and PNG encode in the same time either way.
-- Palette PNG takes 0.6–0.7 s for a 600×400 image on both Windows and Linux. That looked 4× too slow against step 1, but the test image explains most of it: kodim23 was the slowest of the 24 Kodak images in step 1 as well.
+- Palette PNG took 0.6–0.7 s for a 600×400 image on both Windows and Linux. That was at effort 10 and has since been halved; see "Follow-up: palette PNG effort" above.
 
 Setup:
 - First run: Windows, .NET 10, NetVips 3.2.0 (libvips 8.18.8), libvips using all 16 cores. Linux runs: see "In the Linux container" below.
@@ -42,16 +94,13 @@ Setup:
 
 **Built-in encoders** (decoded 600×400 image in memory, the API's default quality, median ms):
 
-| vips-jpeg q80 | vips-webp q80 | vips-avif q60 | vips-webp-lossless | vips-png8 q80 |
+| vips-jpeg q80 | vips-webp q80 | vips-avif q60 | vips-webp-lossless | vips-png8 q80 (effort 10, before the switch) |
 | ---: | ---: | ---: | ---: | ---: |
 | 13.0 | 43.3 | 85.0 | 271 | 605 |
 
 - **Compared with step 1:** Linux, 768×512, median over q40–95. Scaled to 61% of the pixels, step 1 predicts JPEG 15 ms, WebP 59 ms and AVIF 120 ms. JPEG matches, and WebP and AVIF are faster here, which fits libvips using more than one thread.
   - **Palette PNG looked like the exception:** scaled the same way, step 1's median predicts about 144 ms, and it took 605 ms.
-  - Most of the gap is the image, not the platform. Linux is just as slow (680–700 ms, below).
-  - In step 1's own data, kodim23 was the slowest of the 24 Kodak images for `vips-png8`: 513 ms at q80, against 117 ms for the fastest. libimagequant's time depends heavily on how colourful the image is, and the parrots are the most colourful.
-  - Step 1's 236 ms was a median over all images and qualities. Its q80 median was 302 ms.
-  - The settings haven't changed since step 1 (`effort: 10`, `compression: 9`, libvips' slowest). Lower effort is still untried.
+  - Scaling by pixel count was the mistake. Quantisation time depends on the colours in the image, not on its size; see "Follow-up: palette PNG effort" above.
 
 **The whole pipeline** (`ImagePipeline.Process`, as `/optimize` runs it without HTTP; browser Accept, so WebP; median ms):
 
@@ -84,7 +133,7 @@ Setup:
 | **Sharpen** off / light, Kodak to 400 px | 16.8 / 22.5 | 8.2 / 12.1 | 8.7 / 12.3 |
 | **Sharpen** off / light, 12 MP JPEG to 800 px | 70.5 / 88.4 | 27.6 / 38.2 | 31.1 / 39.6 |
 | **Encode** 600×400: JPEG / WebP / AVIF | 12.5 / 44.0 / 428 | 12.8 / 45.3 / 124 | 13.0 / 43.3 / 85 |
-| **Encode** 600×400: lossless WebP / palette PNG | 324 / 681 | 337 / 702 | 271 / 605 |
+| **Encode** 600×400: lossless WebP / palette PNG (effort 10) | 324 / 681 | 337 / 702 | 271 / 605 |
 | **Pipeline, Kodak:** `w=600` / `w=400&h=400` / SSIM search | 85 / 71 / 282 | 58 / 49 / 257 | 54 / 45 / 229 |
 | **Pipeline, 12 MP JPEG:** `w=600` / `w=400&h=400` / `w=1200&fmt=jpeg` / SSIM search | 112 / 90 / 220 / 329 | 82 / 66 / 109 / 297 | 75 / 65 / 115 / 266 |
 | **Intake:** Kodak / 12 MP JPEG | 0.058 / 0.113 | 0.062 / 0.115 | 0.067 / 0.32 |
@@ -106,8 +155,9 @@ Setup:
 
 **For the corporate service:**
 - Keep a BenchmarkDotNet project for the request path and run it before and after changes to encoders, settings or libvips versions. It catches regressions that a load test would only show as noise. Run it in the Linux image with one libvips thread for numbers that match production.
-- With one thread per request, plan on about 0.1 s per WebP render from a phone photo, and 0.4 s or more for AVIF. That supports rendering AVIF in the background.
-- Try palette PNG at lower `effort` before relying on it: it takes 0.6–0.7 s on colourful images at the current setting, on both platforms. For photos it's the wrong format anyway, and for flat graphics it's much faster (step 1).
+- With one thread per request, a 600 px WebP from a 12 MP JPEG takes about 0.1 s, and a 600×400 AVIF 0.4 s or more. That supports rendering AVIF in the background.
+  - The 12 MP source is the Kodak image enlarged, not a real phone photo. Real photos at larger outputs take much longer: step 5 measured about 300 ms decode plus 550 ms encode for a phone photo at `w=1600`. Size capacity from those numbers, not from these.
+- Palette PNG: done. Effort 7 halves the time at the same bytes and score (palette PNG effort entry). It's still 0.2–0.6 s on colourful or photographic content, but only 3–25 ms on flat graphics, the content it's meant for.
 
 ## Follow-up: demo page
 
@@ -467,7 +517,7 @@ Setup:
 | Kodak, 400 px | 65 ms | 4.9 ms | 3.0 ms |
 | Phone photo, 1600 px | 867 ms | 8.6 ms | 4.4 ms |
 
-- A render of the phone photo is about 300 ms decode + 550 ms WebP encode + 10 ms upload to the cache. That's slower than in step 4 for a single request, because of `VIPS_CONCURRENCY=1` (one core per request; throughput under load is unchanged).
+- A render of the phone photo is about 300 ms decode + 550 ms WebP encode + 10 ms upload to the cache. That's slower than in step 4 for a single request. `VIPS_CONCURRENCY=1` (one core per request; throughput under load is unchanged) slows the decode and resize. The later BenchmarkDotNet runs showed that WebP encoding takes the same time with one thread or many, so the encode time isn't caused by that setting.
 - A Blob hit is about 100× cheaper than a render. Azurite is local, so real Blob Storage will add network latency, but it's still far below a render.
 
 **16 identical requests for a cold URL at once:**
