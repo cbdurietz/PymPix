@@ -2,6 +2,51 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: lossless metadata stripping for stored WebP originals (webpmux)
+
+**Answer:** stripping WebP is simpler than JPEG. EXIF and XMP live in their own RIFF chunks, so removing them never touches the image data. `webpmux -strip` does it correctly on every kind of WebP tested, and so do about 40 lines of code that drop the chunks. The real issue is orientation: **Chrome ignores the EXIF orientation in WebP, while libvips applies it.** So today the same phone WebP looks rotated in PymPix's output and unrotated in the browser.
+
+Setup:
+- `PymPix.Bench --strip-webp` in the bench image (libwebp 1.3.2 tools from Ubuntu).
+- Inputs:
+  - The 8 phone JPEGs converted with `cwebp -q 85 -metadata all`. This copies their EXIF verbatim and doesn't rotate, as a phone or app would. 4 of them carry orientation 6 or 8. The phones wrote no ICC profile or XMP.
+  - 3 real product WebPs, which carry no metadata.
+  - 7 synthetic files from `kodim05`: lossy, lossless, lossy with alpha, lossless with alpha, animated lossy and lossless (3 frames), and lossy without metadata. Each with metadata carries EXIF (orientation 6), XMP and a Display P3 ICC profile.
+  - Truncated and corrupted copies of two of them.
+- Raw data: `bench-out-strip-webp/` (`strip-webp.csv`, `strip-webp-damaged.csv`, `orientation/`, `chrome.txt`).
+
+**Correctness**, for both `webpmux` and the code version on all 18 files:
+- EXIF and XMP are gone, and their VP8X flags are cleared.
+- The ICC profile is byte-identical.
+- Every other chunk is byte-identical, in order: VP8, VP8L, ALPH, ANIM and ANMF frames. Decoded pixels differ by 0 in every frame.
+- `webpinfo` reports every output as valid.
+- When nothing extended is left (the phone files: no ICC, no alpha, no animation), `webpmux` drops the VP8X header and writes the simple format, as RFC 9649 recommends (sections 2.5 and 2.6). The code version does the same, and the two outputs have the same size in every case.
+
+**Cost and size:**
+- `webpmux` strips one kind per run (`-strip exif`, then `-strip xmp`), so a file with both takes two process starts. That's 1.3–10 ms per run.
+- The code version takes 0.1–2.3 ms, with no extra tool and no temporary files.
+- Saving: only the metadata, 0.4–3% on phone files (EXIF of 0.8–22 KB including thumbnails) and under 0.6% on the synthetic files.
+
+**Re-encoding instead** (libvips WebP, scored with SSIMULACRA2 against the decoded original): q90 is 3–26% larger than the original and scores 83–86 on phone files. q95 is 36–87% larger and scores 85.5–89. As with JPEG, re-encoding costs a generation of quality and usually bytes too.
+
+**Orientation:**
+- libvips reads the EXIF orientation from WebP, and `ImageNormalizer` autorotates. A phone WebP with orientation 6 is therefore served rotated today.
+- Headless Chrome 158 draws all 8 orientations exactly as stored: pixel difference 0 against the unrotated reference, in every case. It ignores the tag.
+- RFC 9649 doesn't mention orientation at all; EXIF is opaque metadata, and nothing beyond the image chunks is needed to decode.
+- Stripping removes the tag, so after stripping libvips matches what browsers already showed for the original. Firefox and Safari were not tested.
+- A lossless WebP could be rotated exactly by re-encoding it losslessly. A lossy one can't be rotated without a lossy re-encode, and an orientation-only EXIF block (the JPEG fallback) would be ignored by Chrome.
+
+**Damaged files:**
+- Truncated: strict intake rejects them, `webpmux` refuses them ("Failed to create mux object"), and the code version can't parse them.
+- Corrupted bitstream with an intact container (64 bytes changed mid-file): **strict intake accepts it.** The VP8 decoder has no checksum, so the result is garbled pixels without an error. Both stripping methods copy the damage faithfully. That's not a stripping problem, but it means strict intake doesn't catch every damaged WebP. The same is likely true for JPEG; this was not measured.
+
+**For the corporate service:**
+- Strip WebP originals at upload by dropping the EXIF and XMP chunks. Either `webpmux` (one run per chunk kind) or a small chunk filter in code works; the code is faster and needs no tool.
+- Decide whether WebP orientation counts. Two consistent options:
+  - Follow the browsers: ignore EXIF orientation for WebP sources, so outputs match what users already see.
+  - Follow the tag: rotate before storing, at the cost of a re-encode for lossy files.
+  - Either way, autorotating WebP outputs while serving the stored WebP unrotated is the inconsistent choice.
+
 ## Follow-up: API configuration, line endings and image rebuild
 
 **Answer:** standard ASP.NET Core layering covers the service's configuration with no custom code. The repository now pins line endings, and all three Docker images rebuild and pass a smoke test after the change.
@@ -90,7 +135,7 @@ Setup:
 **For the corporate service:**
 - At upload: strict intake, then jpegtran `-copy icc -perfect` with the orientation's transform. Accept exit code 2 only for files that passed intake. If `-perfect` fails, strip without rotating and write an orientation-only EXIF block (`OrientationExif.Insert`: correct in libvips, exiftool and Chrome) rather than trimming or re-encoding.
 - libjpeg-turbo's jpegtran (one apt package) is fast enough for any upload path. mozjpeg's saves 4–7% more storage at 4–5× the CPU.
-- Other formats need their own lossless route. PNG can be stripped by libvips (re-encoding PNG is lossless). WebP needs `webpmux -strip`, not a libvips re-encode, and HEIC has no tool chosen yet. None of these were tested here.
+- Other formats need their own lossless route. PNG can be stripped by libvips (re-encoding PNG is lossless). WebP needs `webpmux -strip`, not a libvips re-encode (tested since: see the webpmux follow-up), and HEIC has no tool chosen yet. PNG and HEIC were not tested here.
 
 ## Step 5: caching, cache keys and format negotiation (local only)
 

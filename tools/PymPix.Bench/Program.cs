@@ -53,6 +53,12 @@ if (options.Strip)
     return await StripCommand.RunAsync(options);
 }
 
+if (options.StripWebp)
+{
+    PymPix.Core.Intake.LoaderPolicy.ApplyDefault();
+    return await WebpStripCommand.RunAsync(options);
+}
+
 if (options.Overhead)
 {
     return await OverheadCommand.RunAsync(options);
