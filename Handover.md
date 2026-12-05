@@ -19,7 +19,7 @@ The hardest part is choosing encoder quality per image. A fixed setting such as 
 | Per-image quality | Files too large, or visible artifacts | Binary-search the quality setting against a SSIMULACRA2 score threshold |
 | Color management | Washed-out or oversaturated colors (Display P3, Adobe RGB sources) | Convert to sRGB using the embedded ICC profile, then strip it |
 | EXIF orientation | Phone photos appear sideways; crop coordinates are off | Auto-rotate before any resize or crop, then strip metadata |
-| Resampling | Soft, muddy or darkened detail | Resize in linear light with a good filter (Lanczos), add light sharpening |
+| Resampling | Soft, muddy or darkened detail; memory spikes on large inputs | Downscale with libvips `thumbnail` (shrink-on-load, Lanczos) in gamma space, add light sharpening |
 | Chroma subsampling | Smeared red edges and colored text in lossy WebP | Use sharp YUV, or lossless mode for graphics |
 | Untrusted input | Decompression bombs, decoder exploits, memory spikes | Cap file size and pixel count before decoding; run in containers |
 
@@ -29,7 +29,7 @@ Every request runs the same six steps, in this order:
 
 1. **Intake and limits.** Accept an upload or URL plus options (size, crop mode, format, lossy or lossless). Reject inputs over the file-size cap and canvases over the pixel cap before decoding.
 2. **Normalize.** Apply EXIF rotation, convert to sRGB from the embedded ICC profile, and strip metadata.
-3. **Resize and crop.** Support these strategies: exact, fit (contain), fill (cover plus crop) and auto. Use libvips' attention-based smart crop instead of center crop. Resize in linear light, then sharpen lightly.
+3. **Resize and crop.** Support these strategies: exact, fit (contain), fill (cover plus crop) and auto. Use libvips' attention-based smart crop instead of center crop. Downscale with `thumbnail` in gamma space so JPEGs shrink while decoding (see Decisions), then sharpen lightly.
 4. **Encode.** libwebp with sharp YUV for WebP, mozjpeg for JPEG, libavif for AVIF, pngquant then oxipng for PNG, gifsicle for GIF.
 5. **Quality search.** Binary-search quality across roughly q40–90 in 4–5 encodes. Score each result against the resized source with SSIMULACRA2 and keep the smallest file above the threshold.
 6. **Guardrails and caching.** If the output is larger than the input, return the original. Store the result under a hash of input bytes plus options.
@@ -61,7 +61,7 @@ Only cache misses reach the image API; slow work such as AVIF variants goes thro
 
 - **Hosting:** Container Apps scales to zero and autoscales on HTTP load or queue length (KEDA). AKS works if we already run a cluster; Azure Functions is fussier with native dependencies and cold starts.
 - **Cache key:** A hash of input bytes plus options, which doubles as the Blob path for outputs.
-- **Sizing:** Give containers generous memory relative to CPU and cap input pixel count. One huge image is a likelier failure than CPU saturation.
+- **Sizing:** Give containers generous memory relative to CPU and cap input pixel count. One huge image is a likelier failure than CPU saturation. Limit concurrent jobs per container by memory (see Decisions for the per-job figures).
 
 ## Output format policy
 
@@ -116,7 +116,7 @@ The steps are ordered by what carries over to the corporate service. Each step e
 
 - [x] Step 1: processing core, benchmark tool, test set and baseline (results in `FINDINGS.md`)
 - [x] Step 2: quality search and metric comparison (results in `FINDINGS.md`)
-- [ ] Step 3: edge cases and limits
+- [x] Step 3: edge cases and limits (results in `FINDINGS.md`)
 - [ ] Step 4: minimal API in Docker
 - [ ] Step 5 (optional): Container Apps behind Front Door, verify cache-key behavior
 
@@ -131,4 +131,6 @@ The steps are ordered by what carries over to the corporate service. Each step e
 | Animated GIF and WebP at launch? | Pass through, optimized with gifsicle and the WebP tools; no resizing in v1 | Keeps v1 small while still handling these files |
 | Camera RAW (NEF, CR2, etc.)? | Not supported: detect and reject with an explicit "unsupported format" error | libvips has no RAW decoder, but its TIFF loader silently accepts TIFF-based RAW and returns an embedded thumbnail or preview (a NEF came back as 160×120). Proper RAW needs LibRaw and subjective colour rendering; it's an editing format, not a web format |
 | Decoder strictness for damaged files? | Strict: libvips `failOn: Error`; any decoder error rejects the upload with a "corrupt" error | On the 537-file conformance suite, strict loses 2 of 87 PNGs that should decode, while lenient (`None`) lets 55 deliberately corrupted PNGs through as partial or garbled images. A clear error beats a grey half-image |
+| Resize in linear light or gamma space? | Gamma space with shrink-on-load (libvips `thumbnail`) as the only mode | Peak memory stayed at 95–130 MB for every JPEG up to 67 MP, against 235–535 MB for the linear-light methods, and it was the fastest. On photos the results look the same; on line art and small text, linear light washes out thin dark lines while gamma space keeps them legible |
+| Input limits per job | 50 MiB file, 40 MP per frame, 16,384 px per side, 300 frames, 100 MP across all frames; reject before decoding | Checked from the header only. With shrink-on-load, budget about 130 MB per job; inputs that can't shrink while decoding need more, so plan up to about 0.5–1 GB per job, cap concurrent jobs by memory, and confirm with a load test |
 | Owner and fallback if the service is down | Owned by CB Du Rietz; on outage, serve the original from Blob | Visitors always get an image |
