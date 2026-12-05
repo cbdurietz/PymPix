@@ -1,0 +1,39 @@
+# Step 5, local only: Azurite (Blob: originals + output cache), the API, and an nginx edge
+# standing in for Front Door. Build the image first: docker build -f Dockerfile.api -t pympix-api .
+#   docker compose -f deploy/local/docker-compose.yml up -d
+#   ./scripts/seed-azurite.ps1
+#
+# The account key is Azurite's published development key, not a secret.
+x-api: &api
+  image: pympix-api
+  restart: on-failure
+  depends_on: [azurite]
+  environment: &api-env
+    PymPix__BlobConnectionString: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;"
+    PymPix__SourceContainer: sources
+    PymPix__CacheContainer: cache
+
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite-blob --blobHost 0.0.0.0 --loose --skipApiVersionCheck
+    ports: ["10000:10000"]
+
+  api:
+    <<: *api
+    ports: ["8090:8080"]
+
+  # Same, without request collapsing and with its own output cache, for comparison.
+  api-nocollapse:
+    <<: *api
+    environment:
+      <<: *api-env
+      PymPix__CacheContainer: cache-nocollapse
+      PymPix__CollapseRequests: "false"
+    ports: ["8091:8080"]
+
+  edge:
+    image: nginx:1.27-alpine
+    depends_on: [api]
+    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["8081:8081", "8082:8082", "8083:8083"]

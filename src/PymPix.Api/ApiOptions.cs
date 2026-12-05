@@ -20,4 +20,19 @@ public sealed class ApiOptions
 
     /// <summary>libvips worker threads per operation; null keeps the libvips default (CPU count or VIPS_CONCURRENCY).</summary>
     public int? VipsConcurrency { get; set; }
+
+    /// <summary>Azure Storage connection string (Azurite locally). Needed for the two containers below.</summary>
+    public string? BlobConnectionString { get; set; }
+
+    /// <summary>Blob container with the originals; when set it replaces <see cref="SourceDir"/>.</summary>
+    public string? SourceContainer { get; set; }
+
+    /// <summary>Blob container for finished outputs, keyed by the cache key; null disables the output cache.</summary>
+    public string? CacheContainer { get; set; }
+
+    /// <summary>Cache-Control max-age for /img responses.</summary>
+    public int CacheMaxAgeSeconds { get; set; } = 86_400;
+
+    /// <summary>Let identical concurrent misses wait for one render instead of each rendering.</summary>
+    public bool CollapseRequests { get; set; } = true;
 }

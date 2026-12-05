@@ -67,7 +67,7 @@ Only cache misses reach the image API; slow work such as AVIF variants goes thro
 
 When no format is requested, the service picks one from the browser's `Accept` header: AVIF first, then WebP, then JPEG (or PNG for images with transparency). An explicit format parameter always wins.
 
-- **Caching:** The same URL returns different bytes per browser. Normalize the negotiated format into the cache key (for example `photo-800.avif`) rather than relying on `Vary: Accept`, and test how Front Door handles it.
+- **Caching:** The same URL returns different bytes per browser. Normalize the negotiated format into the cache key (for example `photo-800.avif`) rather than relying on `Vary: Accept`, and test how Front Door handles it. Step 5 confirmed this locally: a URL-only key served WebP to clients without WebP support, and honouring Vary turned every request into a miss. Whether Front Door can key on an Accept class is still unverified.
 - **AVIF cost:** AVIF encodes much slower than WebP. Generate AVIF variants in the background and serve WebP until they are ready.
 - **Off-site images:** Social previews (`og:image`) and email images stay JPEG or PNG, because some crawlers and mail clients handle WebP and AVIF poorly. Templates set this explicitly.
 - **Downloads:** Consider serving the original format on download links.
@@ -118,9 +118,9 @@ The steps are ordered by what carries over to the corporate service. Each step e
 - [x] Step 2: quality search and metric comparison (results in `FINDINGS.md`)
 - [x] Step 3: edge cases and limits (results in `FINDINGS.md`)
 - [x] Step 4: minimal API in Docker (results in `FINDINGS.md`)
-- [ ] Step 5 (optional): Container Apps behind Front Door, verify cache-key behavior
+- [x] Step 5 (optional), local only: cache keys, Blob output cache, format negotiation and outage fallback behind an nginx stand-in for Front Door (results in `FINDINGS.md`). Not done: verifying Front Door itself in Azure
 
-**URL and options contract.** PymPix has its own URL-based contract, suited to a CDN-cached image server, for example `/img/{path}?w=800&h=600&fit=cover&fmt=auto`. The exact parameter names are still to be defined.
+**URL and options contract.** PymPix has its own URL-based contract, suited to a CDN-cached image server, for example `/img/{path}?w=800&h=600&fit=cover&fmt=auto`. The step 4–5 sketch implements `w`, `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q`, `target`, `metric` and `encoder`; height, fit and crop are not built yet. Its cache key is a hash of path, source version (Blob ETag), the parsed options and the Accept class, and it doubles as the Blob name in the output cache. Still open: versioned URLs or purge on change, because a replaced source stays stale at the edge until max-age expires.
 
 ## Decisions
 

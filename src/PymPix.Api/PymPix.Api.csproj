@@ -8,4 +8,8 @@
     <ProjectReference Include="..\PymPix.Core\PymPix.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
+  </ItemGroup>
+
 </Project>

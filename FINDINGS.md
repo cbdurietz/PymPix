@@ -2,6 +2,74 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Step 5: caching, cache keys and format negotiation (local only)
+
+**Answer:**
+- **Don't let the CDN rely on `Vary: Accept`; normalise Accept into the cache key.**
+  - With a URL-only key, the edge served WebP to clients that can't show it.
+  - Honouring Vary made every request a miss: 120 origin requests for 120 requests, because each client sends a different Accept string.
+  - A key built from the path, the known options and an Accept class (WebP or legacy) gave correct formats with 6× fewer origin requests (20 instead of 120).
+- **Two cache layers pay off.** The Blob output cache keeps edge misses from re-encoding. Request collapsing, at the edge or in the API, keeps a burst of identical cold requests to one render.
+- **Front Door itself is unverified.** This step was run locally, with nginx standing in for the edge. Whether Front Door can build such a key (a rule set that rewrites Accept into the URL or a header that's part of the key) still has to be checked in Azure.
+
+Setup:
+- `deploy/local/docker-compose.yml`: Azurite (Blob: originals and output cache), the API (`pympix-api`, with the step 4 container settings), and nginx as the edge.
+- nginx runs three edge variants on separate ports (`deploy/local/nginx.conf`):
+  - naive: the URL is the key, and Vary is ignored
+  - Vary honoured: the URL is the key, plus one variant per distinct Accept value
+  - normalised: path + known options in fixed order + Accept class; Accept rewritten to a canonical value for the origin; cache lock; original from Blob on outage
+- API cache key: SHA-256 of source path + source version (Blob ETag) + normalised options + Accept class (`-` when the format is explicit). It is also the Blob name in the cache container.
+- Run with `scripts/seed-azurite.ps1`, then `scripts/run-step5.ps1`. Results: `bench-out-step5/results.md`. 12 Accept values modelled on common browsers and clients (illustrative, not a survey); AVIF off, as decided for v1.
+
+**Accept handling at the edge** (10 Kodak images × 12 Accept values = 120 requests per edge; the first client per image rotates):
+
+| Edge | Origin requests (edge misses) | API renders | WebP to a client without WebP | JPEG/PNG to a WebP client |
+| --- | ---: | ---: | ---: | ---: |
+| Naive (URL key, Vary ignored) | 10 | 10 | 35 | 21 |
+| Vary: Accept honoured | 120 | 20 | 0 | 0 |
+| Normalised key (Accept class) | 20 | 20 | 0 | 0 |
+
+- **Naive caching is wrong, not just slow.** Whoever asks first decides what everyone gets: 35 of 120 responses were WebP sent to clients that can't decode it (old Safari, mail proxies, crawlers). Another 21 were JPEG sent to browsers that would have taken WebP.
+- **Honouring Vary is correct but caches nothing.** Every distinct Accept string is a separate entry, so all 120 requests went to the origin. The Blob cache behind it kept renders at 20, because the API keys by class, but the edge was useless.
+- **The normalised key gives one entry per image and class:** 20 origin requests, 0 wrong formats. With AVIF enabled there would be three classes.
+- The origin must see the same canonical Accept as the edge key, or the two layers disagree. The API also does this itself: it maps Accept to a class before negotiating, so its output depends only on the class.
+
+**Query strings** (four spellings of one request: option order swapped, `utm_source`, `fbclid`): the Vary edge missed 4 of 4, and the normalised edge missed 1 of 4. The API rendered once either way, because its key uses parsed options. Tracking parameters on image URLs are common when pages are shared, so the edge key must include only known options.
+
+**Latency per layer** (client-side; warm = median of 5):
+
+| Image | Render (API miss) | Blob cache hit | Edge hit |
+| --- | ---: | ---: | ---: |
+| Kodak, 400 px | 65 ms | 4.9 ms | 3.0 ms |
+| Phone photo, 1600 px | 867 ms | 8.6 ms | 4.4 ms |
+
+- A render of the phone photo is about 300 ms decode + 550 ms WebP encode + 10 ms upload to the cache. That's slower than in step 4 for a single request, because of `VIPS_CONCURRENCY=1` (one core per request; throughput under load is unchanged).
+- A Blob hit is about 100× cheaper than a render. Azurite is local, so real Blob Storage will add network latency, but it's still far below a render.
+
+**16 identical requests for a cold URL at once:**
+
+| Path | Renders | Waited for another render | Slowest response |
+| --- | ---: | ---: | ---: |
+| API with request collapsing | 1 | 15 | 534 ms |
+| API without collapsing | 16 | 0 | 1,456 ms |
+| Edge without cache lock → API with collapsing | 1 | 15 | 467 ms |
+| Normalised edge with cache lock → API | 1 (1 origin request) | 0 | 559 ms |
+
+- Without collapsing, a burst renders the same image 16 times and the slowest response is 3× slower. This happens whenever a page with a new image goes live.
+- Either layer prevents it. The API's collapsing only works within one replica, so with several replicas the edge (or a shared lock) has to do it too.
+
+**Revalidation, outage and source changes:**
+- `If-None-Match` through the edge gives 304. The ETag is derived from the cache key, so it's known without rendering.
+- **API stopped:** cached URLs still come from the edge, and uncached URLs get the original straight from Blob: the same bytes, with `X-Edge-Fallback: original`. This is the Handover's "serve originals on outage" decision working. Without the fallback rule, the edge returns 502.
+  - **Privacy gap:** the fallback serves the original as uploaded, including EXIF (GPS) that the pipeline strips. Either strip metadata when originals are stored, or accept the leak during outages.
+- **Source replaced under the same path:** the API sees the new Blob ETag, computes a new key and renders the new image at once. The edge keeps serving the old one until max-age expires (one day here). The URL contract therefore needs either versioned URLs (content hash or version in the path, then `immutable` with a long max-age) or an edge purge on every upload.
+
+**For the corporate service:**
+- Define the cache key explicitly: path + source version + known options in fixed order + Accept class. Don't rely on `Vary: Accept` at the CDN. Verify that Front Door (or the chosen CDN) can build that key before committing to Accept negotiation; otherwise put the format in the URL (`photo-800.webp`) and let the page pick it with `<picture>`.
+- Keep an output cache in Blob behind the CDN, keyed by the same hash, and collapse identical misses at the edge and per replica.
+- Version source URLs or purge on change. With versioned URLs, cache for a year with `immutable`.
+- If originals are the outage fallback, store them without metadata.
+
 ## Step 4: minimal API in Docker
 
 **Answer:**

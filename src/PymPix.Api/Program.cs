@@ -1,11 +1,10 @@
+using System.Globalization;
 using System.Runtime;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
+using Azure.Storage.Blobs;
 using NetVips;
 using PymPix.Api;
+using PymPix.Api.Storage;
 using PymPix.Core.Diagnostics;
 using PymPix.Core.Intake;
 
@@ -13,20 +12,30 @@ var builder = WebApplication.CreateBuilder(args);
 var options = builder.Configuration.GetSection("PymPix").Get<ApiOptions>() ?? new ApiOptions();
 builder.Services.Configure<ApiOptions>(builder.Configuration.GetSection("PymPix"));
 builder.Services.AddSingleton<ImagePipeline>();
+builder.Services.AddSingleton<JobLimiter>();
 builder.Services.AddProblemDetails();
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = ImageLimits.Default.MaxBytes + 1);
 
-// One limiter for all image work: MaxJobs run, MaxQueue wait, the rest get 503.
-builder.Services.AddRateLimiter(o =>
+// Sources: a Blob container if configured, else a folder. Output cache: Blob, optional.
+BlobServiceClient? blobs = options.BlobConnectionString is { } cs ? new BlobServiceClient(cs) : null;
+ISourceStore? sources = (options.SourceContainer, blobs, options.SourceDir) switch
 {
-    o.RejectionStatusCode = StatusCodes.Status503ServiceUnavailable;
-    o.AddConcurrencyLimiter("jobs", l =>
-    {
-        l.PermitLimit = options.MaxJobs;
-        l.QueueLimit = options.MaxQueue;
-        l.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-    });
-});
+    ({ } name, { } b, _) => new BlobSourceStore(b.GetBlobContainerClient(name)),
+    (_, _, { } dir) => new FileSourceStore(dir),
+    _ => null,
+};
+if (sources is not null)
+{
+    builder.Services.AddSingleton(sources);
+    builder.Services.AddSingleton<ImageService>();
+}
+
+if (options.CacheContainer is { } cacheName && blobs is not null)
+{
+    var container = blobs.GetBlobContainerClient(cacheName);
+    await container.CreateIfNotExistsAsync();
+    builder.Services.AddSingleton(new BlobOutputCache(container));
+}
 
 // Process-wide libvips settings, before the first request.
 LoaderPolicy.ApplyDefault();
@@ -37,9 +46,10 @@ if (options.VipsConcurrency is { } threads)
 }
 
 var app = builder.Build();
-app.UseRateLimiter();
 
 var pipeline = app.Services.GetRequiredService<ImagePipeline>();
+var limiter = app.Services.GetRequiredService<JobLimiter>();
+var images = app.Services.GetService<ImageService>();
 const double MB = 1024 * 1024;
 
 app.MapGet("/healthz", () => "ok");
@@ -54,6 +64,9 @@ app.MapGet("/info", () => new
     options.MaxJobs,
     options.MaxQueue,
     options.EnableAvif,
+    source = sources?.GetType().Name,
+    outputCache = options.CacheContainer is not null && blobs is not null,
+    options.CollapseRequests,
     processors = Environment.ProcessorCount,
     serverGc = GCSettings.IsServerGC,
     gcMemoryLimitMb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / MB,
@@ -95,13 +108,31 @@ app.MapPost("/optimize", async (HttpContext http) =>
         return Results.Problem(statusCode: 413, title: "Too large", detail: $"over {pipeline.Limits.MaxBytes} bytes");
     }
 
-    return Run(http, data, request, etag: null);
-}).RequireRateLimiting("jobs");
+    try
+    {
+        var accept = http.Request.Headers.Accept.ToString();
+        var output = await limiter.RunAsync(() => pipeline.Process(data, request, accept), http.RequestAborted);
+        var headers = http.Response.Headers;
+        headers["Server-Timing"] = output.ServerTiming;
+        headers["X-PymPix-Encoder"] = output.Encoder;
+        headers["X-PymPix-Size"] = $"{output.Width}x{output.Height}";
+        headers["X-PymPix-Encodes"] = output.Encodes.ToString(CultureInfo.InvariantCulture);
+        if (output.Quality is { } q) headers["X-PymPix-Quality"] = q.ToString(CultureInfo.InvariantCulture);
+        if (output.Score is { } s) headers["X-PymPix-Score"] = s.ToString("0.#####", CultureInfo.InvariantCulture);
+        if (output.Passthrough is { } p) headers["X-PymPix-Passthrough"] = p;
+        if (request.AutoFormat) headers.Vary = "Accept";
+        return Results.Bytes(output.Bytes, output.ContentType);
+    }
+    catch (PipelineException ex)
+    {
+        return Results.Problem(statusCode: ex.Status, title: ex.Title, detail: ex.Message);
+    }
+});
 
-// URL contract sketch: /img/{path}?w=800&fmt=auto, sources from a mounted folder.
+// URL contract: /img/{path}?w=800&fmt=auto. Cached by source version + options + Accept class.
 app.MapGet("/img/{**path}", async (HttpContext http, string path) =>
 {
-    if (options.SourceDir is null)
+    if (images is null)
     {
         return Results.NotFound();
     }
@@ -112,77 +143,53 @@ app.MapGet("/img/{**path}", async (HttpContext http, string path) =>
         return Results.Problem(statusCode: 400, title: "Bad options", detail: error);
     }
 
-    var root = Path.GetFullPath(options.SourceDir) + Path.DirectorySeparatorChar;
-    var full = Path.GetFullPath(Path.Combine(root, path));
-    if (!full.StartsWith(root, StringComparison.Ordinal) || !File.Exists(full))
+    var accept = http.Request.Headers.Accept.ToString();
+    if (await images.ResolveAsync(path, request, accept, http.RequestAborted) is not ({ } source, { } key))
     {
         return Results.NotFound();
     }
 
-    var info = new FileInfo(full);
-    if (info.Length > pipeline.Limits.MaxBytes)
+    var headers = http.Response.Headers;
+    headers.CacheControl = $"public, max-age={options.CacheMaxAgeSeconds}";
+    headers.ETag = ImageService.ETagFor(key);
+    if (request.AutoFormat)
     {
-        return Results.Problem(statusCode: 413, title: "Too large", detail: $"over {pipeline.Limits.MaxBytes} bytes");
+        headers.Vary = "Accept";
     }
 
-    // Validator from source identity + options + negotiated input; the real cache key would hash the bytes.
-    var accept = http.Request.Headers.Accept.ToString();
-    var etag = "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{request.Key}|{(request.AutoFormat ? accept : "")}")))[..32] + "\"";
-    if (http.Request.Headers.IfNoneMatch == etag)
+    if (http.Request.Headers.IfNoneMatch == headers.ETag)
     {
         return Results.StatusCode(304);
     }
 
-    var data = await File.ReadAllBytesAsync(full, http.RequestAborted);
-    return Run(http, data, request, etag);
-}).RequireRateLimiting("jobs");
-
-app.Run();
-
-IResult Run(HttpContext http, byte[] data, ImageRequest request, string? etag)
-{
     try
     {
-        var output = pipeline.Process(data, request, http.Request.Headers.Accept.ToString());
-        var headers = http.Response.Headers;
-        headers["Server-Timing"] = output.ServerTiming;
-        headers["X-PymPix-Encoder"] = output.Encoder;
-        headers["X-PymPix-Size"] = $"{output.Width}x{output.Height}";
-        headers["X-PymPix-Encodes"] = output.Encodes.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (output.Quality is { } q)
+        var response = await images.GetAsync(path, source, key, request, accept, http.RequestAborted);
+        headers["X-PymPix-Cache"] = response.Outcome.ToString().ToLowerInvariant();
+        if (response.ServerTiming is { } timing)
         {
-            headers["X-PymPix-Quality"] = q.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            headers["Server-Timing"] = timing;
         }
 
-        if (output.Score is { } s)
+        foreach (var (name, value) in response.Image.Headers)
         {
-            headers["X-PymPix-Score"] = s.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture);
+            if (name != "timing")
+            {
+                headers["X-PymPix-" + char.ToUpperInvariant(name[0]) + name[1..]] = value;
+            }
         }
 
-        if (output.Passthrough is { } p)
-        {
-            headers["X-PymPix-Passthrough"] = p;
-        }
-
-        if (request.AutoFormat)
-        {
-            headers.Vary = "Accept";
-        }
-
-        if (etag is not null)
-        {
-            headers.ETag = etag;
-            headers.CacheControl = "public, max-age=86400";
-        }
-
-        return Results.Bytes(output.Bytes, output.ContentType);
+        return Results.Bytes(response.Image.Bytes, response.Image.ContentType);
     }
     catch (PipelineException ex)
     {
+        headers.Remove("Cache-Control");
+        headers.Remove("ETag");
         return Results.Problem(statusCode: ex.Status, title: ex.Title, detail: ex.Message);
     }
-}
+});
+
+app.Run();
 
 static async Task<byte[]?> ReadBodyAsync(HttpRequest request, long max, CancellationToken ct)
 {
@@ -218,6 +225,7 @@ object Stats() => new
     vipsAllocations = NetVips.Stats.Allocations,
     vipsFiles = NetVips.Stats.Files,
     pipeline = pipeline.Counters,
+    images = images?.Counters,
 };
 
 internal static class Glibc

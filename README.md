@@ -12,6 +12,7 @@ Private pre-study of an image optimization service in C# with NetVips. Design: [
 | `tests/PymPix.Core.Tests` | xUnit v3 tests |
 | `Dockerfile.bench` | Linux image with mozjpeg, cwebp, avifenc, pngquant, oxipng, ssimulacra2_rs and dssim |
 | `Dockerfile.api` | The API: Ubuntu with the same tools (default), or chiseled with built-in encoders only (`--target api-chiseled`) |
+| `deploy/local/` | Step 5 stack: Azurite, the API and an nginx edge standing in for Front Door |
 | `scripts/` | One script per measured step |
 
 ## Run
@@ -42,5 +43,15 @@ curl.exe -o out.img -H "Accept: image/webp" "http://localhost:8080/img/kodak/kod
 ```
 
 Query options: `w` (max width), `fmt` (`auto`, `jpeg`, `webp`, `png`, `avif`), `q` (fixed quality), `target` and `metric` (quality search, for example `target=0.0025&metric=dssim`), `encoder` (override, for example `cwebp`). Responses carry `Server-Timing` and `X-PymPix-*` headers. Settings come from environment variables: `PymPix__MaxJobs`, `PymPix__MaxQueue`, `PymPix__EnableAvif`, `PymPix__VipsConcurrency`, `PymPix__SourceDir`.
+
+### Local stack with Blob cache and edge (step 5)
+
+```powershell
+docker compose -f deploy/local/docker-compose.yml up -d
+./scripts/seed-azurite.ps1        # test images into Azurite's "sources" container
+./scripts/run-step5.ps1           # needs a fresh stack: docker compose ... down -v first
+```
+
+API on 8090 (8091 without request collapsing); edges on 8081 (URL key), 8082 (Vary honoured) and 8083 (normalised key with outage fallback). `/img` responses carry `X-PymPix-Cache` (hit, miss, shared) and the edge adds `X-Edge-Cache`.
 
 External tools are found on PATH; `PYMPIX_TOOL_<NAME>` (for example `PYMPIX_TOOL_CJPEG`) overrides one.
