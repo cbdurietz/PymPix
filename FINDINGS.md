@@ -2,6 +2,30 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Follow-up: usage documentation
+
+**Answer:** user documentation now lives in `docs/`. `docs/api.md` covers starting the API, adding images, every URL option with curl examples, how `fit`, `crop` and focal points place the window, headers, caching, errors and configuration. `docs/bench.md` covers each bench mode and script. `README.md` is an overview with a quick start. Checking every claim against the code turned up one real gap (no ingestion path) and a few small errors.
+
+**How the docs were checked:**
+- Each statement was compared with the code: option parsing, defaults, error titles, headers, the guardrail conditions, the allowed loaders.
+- The examples were run against the API with `dotnet run` on Windows: sizes, content types, `Vary`, error bodies and 404s matched.
+- The focal point table was checked by comparing outputs:
+  - `fp=0.5,0.5` gives the same bytes as `crop=centre`.
+  - `fp=0.05,0.5` and `fp=0,0.9` give the same bytes, because the window is pushed to the left edge and `y` doesn't matter when only columns are cut.
+  - `fp=0.25,0.5` differs from both.
+- Not run: the `mozjpeg`, `cwebp` and DSSIM examples, which need the Linux image.
+
+**What it turned up:**
+- **No ingestion path.** The "Add images" section can only say "copy the file into the folder" or "upload a blob". Nothing runs intake or strips metadata when an original is stored, although the design decides to strip on storage. The guardrail stops the API from serving such originals (any EXIF beyond orientation forces a re-encode), but the edge's outage fallback would serve them as stored. Added to the design's next steps.
+- **The accepted formats are six:** JPEG, PNG, GIF, WebP, TIFF and HEIF. BMP and SVG are recognised by the sniffer but refused by the loader allow-list. The first draft of the docs had BMP wrong; the code was right.
+- **Test images are only 768 px wide:** `w=800` on a Kodak image returns it at 768×512, because nothing upscales. The examples use `w=600`.
+- **The `--sharpen-search` help text** still described two variants after the third was added. Fixed.
+- **Every distinct width is a separate render and cache entry.** The docs recommend a small fixed set of `srcset` widths. The URL contract doesn't enforce one; whether the corporate service should is open.
+
+**For the corporate service:**
+- Write the user documentation while building, not after: describing "how to add an image" is what exposed the missing ingestion path.
+- Keep a worked example of crop window placement in the docs. "Attention" and "entropy" mean little to users without numbers and failure cases.
+
 ## Light sharpening after downscale
 
 **Answer:** libvips `sharpen` with its own defaults (sigma 0.5, m1 0, m2 3) gives visibly crisper texture without halos, for about 5 ms per image. Its real cost is file size: about 7–13% more bytes at the same quality setting, and **quality search doesn't win that back: at the same target, sharpened images need 9–16% more bytes**, because a sharper image takes more bytes to reproduce faithfully. Light sharpening (m2 1) costs 3–4% under search but is barely visible. Light is what's configured now (design decision), applied only after a real downscale.
