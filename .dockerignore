@@ -4,3 +4,4 @@
 images/
 bench-out*/
 *.log
+BenchmarkDotNet.Artifacts/

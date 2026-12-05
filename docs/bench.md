@@ -137,6 +137,39 @@ docker run --rm -v "${PWD}/images:/images:ro" -v "${PWD}/bench-out-sharpen:/out"
 - `--sharpen` writes `sharpen.csv` and zoomed contact sheets in `<out>/sheets`. Each sheet holds the most detailed tile of the image, at 3×, one column per strength.
 - `--sharpen-search` writes `sharpen-search.csv`.
 
+## Timing benchmarks (BenchmarkDotNet)
+
+`tools/PymPix.Benchmarks` measures how long code paths take and how much they allocate, with BenchmarkDotNet's warm-up and statistics. `PymPix.Bench` answers "how many bytes at what quality"; this project answers "how fast is it", in a form you can compare between commits.
+
+```powershell
+dotnet run -c Release --project tools/PymPix.Benchmarks -- --filter '*'            # everything, about 8 minutes
+dotnet run -c Release --project tools/PymPix.Benchmarks -- --filter '*Resize*'     # one class
+dotnet run -c Release --project tools/PymPix.Benchmarks -- --list flat             # what's there
+dotnet run -c Release --project tools/PymPix.Benchmarks -- --filter '*' --job dry  # run each once, to check they work
+```
+
+Results go to `BenchmarkDotNet.Artifacts/results/` (Markdown, CSV and HTML; gitignored). Always use `-c Release`: BenchmarkDotNet refuses Debug builds.
+
+| Class | Measures | Parameters |
+| --- | --- | --- |
+| `IntakeBenchmarks` | `FormatSniffer.Detect` and `ImageIntake.Check` (header only) | source |
+| `ResizeBenchmarks` | `ImageDecoder.Decode` into a 400×400 box, unsharpened, pixels forced | source × `fit`, `fill` with centre, attention, entropy or a focal point |
+| `SharpenBenchmarks` | Decode plus sharpening | source × off, light, libvips default |
+| `EncodeBenchmarks` | The built-in encoders on a decoded 600×400 image in memory, at the API's default quality | `vips-jpeg`, `vips-webp`, `vips-avif`, `vips-png8`, `vips-webp-lossless` |
+| `PipelineBenchmarks` | `ImagePipeline.Process` end to end, as `/optimize` runs it, without HTTP | source × `w=600`, `w=400&h=400`, `w=1200&fmt=jpeg`, an SSIM quality search |
+| `RequestBenchmarks` | `ImageRequest.Parse` and the cache key hash | none |
+
+**Sources:**
+- `kodak`: `images/kodak/kodim23.png` (768×512 PNG), or the file named by `PYMPIX_BENCH_IMAGE`. Without either, a synthetic image is used, with a warning.
+- `phone`: the same picture enlarged to 4032×3024 and saved as a q90 JPEG. It's generated in memory at the start of a run, so JPEG shrink-on-load is part of the measurement.
+
+**Things to know:**
+- **libvips' operation cache is switched off** (`Cache.Max = 0`) in every setup. Otherwise repeating an operation on the same input returns a cached result, and the benchmark measures a lookup.
+- **`Allocated` counts managed memory only.** The pixels live in libvips' native memory, which BenchmarkDotNet doesn't see. Peak memory comes from `PymPix.Bench --intake` and the step 4 load tests instead.
+- **libvips threads:** by default libvips uses one thread per core, as on a developer machine. `PYMPIX_VIPS_CONCURRENCY=1` matches the Docker image, where each request gets one thread. Expect longer single-request times and the same throughput.
+- **External tools aren't included** (mozjpeg, cwebp, avifenc, pngquant, SSIMULACRA2, DSSIM): their cost is mostly process start and file I/O, which `PymPix.Bench --overhead` measures.
+- The default job (3 warm-ups, 10 iterations) gives stable medians in minutes. `--job short` or `--job medium` on the command line replaces it.
+
 ## Scripts
 
 | Script | What |

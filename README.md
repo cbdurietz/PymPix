@@ -47,6 +47,7 @@ Without Docker: `dotnet run --project src/PymPix.Api` (or F5 in Visual Studio) s
 | `src/PymPix.Core` | Intake and limits, normalisation (EXIF rotation, ICC to sRGB), resize and crop, sharpening, encoders (built into libvips, and external tools), metrics (SSIM, DSSIM, SSIMULACRA2), quality search |
 | `src/PymPix.Api` | ASP.NET Core minimal API: `GET /img/{path}`, `POST /optimize`, `/healthz`, `/info`, `/stats`, and the demo page `/demo.html` (`wwwroot/`) |
 | `tools/PymPix.Bench` | Benchmarks and load tests ([docs/bench.md](docs/bench.md)) |
+| `tools/PymPix.Benchmarks` | BenchmarkDotNet timings of intake, resize and crop, sharpening, encoders and the whole pipeline ([docs/bench.md](docs/bench.md#timing-benchmarks-benchmarkdotnet)) |
 | `tests/` | xUnit v3 tests for the core and the API |
 | `Dockerfile.api` | The API: Ubuntu with all external tools (default), or chiseled with libvips only (`--target api-chiseled`) |
 | `Dockerfile.bench` | The bench, with every encoder, metric and stripping tool |
