@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/PymPix.Api/PymPix.Api.csproj" />
     <Project Path="src/PymPix.Core/PymPix.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">

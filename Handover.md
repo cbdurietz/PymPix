@@ -80,7 +80,7 @@ Everything runs on one machine with Docker; only storage needs an Azure emulator
 | --- | --- | --- |
 | .NET 10 SDK | ASP.NET Core minimal API | Current LTS |
 | NetVips + NetVips.Native | Image processing | Bundles prebuilt libvips for Windows, macOS, Linux |
-| Docker Desktop or Podman | Run the service as in production | Debian-based .NET image so native libs load |
+| Docker Desktop or Podman | Run the service as in production | The default Ubuntu-based .NET 10 image works; so does chiseled, for libvips only (no CLI tools) |
 | ssimulacra2 | Perceptual scoring | `cargo install ssimulacra2_rs`, or build from libjxl tools |
 | oxipng, pngquant | PNG optimization | Release binaries, Homebrew/apt, or `cargo install oxipng` |
 | Azurite | Blob and Queue storage emulator | Runs in Docker; standard Azure SDK clients |
@@ -117,7 +117,7 @@ The steps are ordered by what carries over to the corporate service. Each step e
 - [x] Step 1: processing core, benchmark tool, test set and baseline (results in `FINDINGS.md`)
 - [x] Step 2: quality search and metric comparison (results in `FINDINGS.md`)
 - [x] Step 3: edge cases and limits (results in `FINDINGS.md`)
-- [ ] Step 4: minimal API in Docker
+- [x] Step 4: minimal API in Docker (results in `FINDINGS.md`)
 - [ ] Step 5 (optional): Container Apps behind Front Door, verify cache-key behavior
 
 **URL and options contract.** PymPix has its own URL-based contract, suited to a CDN-cached image server, for example `/img/{path}?w=800&h=600&fit=cover&fmt=auto`. The exact parameter names are still to be defined.

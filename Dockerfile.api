@@ -1,0 +1,53 @@
+# Step 4: the minimal API.
+#   docker build -f Dockerfile.api -t pympix-api .                               (Ubuntu, external tools, jemalloc available)
+#   docker build -f Dockerfile.api --target api-chiseled -t pympix-api:chiseled . (built-in encoders only, no shell)
+#   docker run --rm -p 8080:8080 -v "${PWD}/images:/images:ro" -e PymPix__SourceDir=/images pympix-api
+#
+# The tools stage is identical to Dockerfile.bench, so Docker reuses its cached layers.
+
+ARG DOTNET_TAG=10.0
+
+# ---- external tools (same as Dockerfile.bench) ------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_TAG} AS tools
+ARG MOZJPEG_VERSION=4.1.5
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake nasm curl ca-certificates pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL "https://github.com/mozilla/mozjpeg/archive/refs/tags/v${MOZJPEG_VERSION}.tar.gz" | tar xz -C /tmp \
+    && cmake -S /tmp/mozjpeg-${MOZJPEG_VERSION} -B /tmp/mozjpeg-build \
+        -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=FALSE -DPNG_SUPPORTED=FALSE -DWITH_TURBOJPEG=FALSE \
+    && cmake --build /tmp/mozjpeg-build --target cjpeg-static -j"$(nproc)" \
+    && install -D /tmp/mozjpeg-build/cjpeg-static /opt/tools/cjpeg
+
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal \
+    && /root/.cargo/bin/cargo install --locked oxipng \
+    && /root/.cargo/bin/cargo install --locked ssimulacra2_rs --no-default-features \
+    && /root/.cargo/bin/cargo install --locked dssim \
+    && install /root/.cargo/bin/oxipng /root/.cargo/bin/ssimulacra2_rs /root/.cargo/bin/dssim /opt/tools/
+
+# ---- api build --------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_TAG} AS build
+WORKDIR /src
+COPY Directory.Build.props global.json ./
+COPY src/ src/
+# -r linux-x64: without it, NetVips.Native for all 8 platforms ships (about 140 MB extra).
+RUN dotnet publish src/PymPix.Api -c Release -r linux-x64 --self-contained false -o /app
+
+# ---- chiseled: no shell, no package manager, built-in encoders only -----------
+FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_TAG}-noble-chiseled AS api-chiseled
+COPY --from=build /app /app
+WORKDIR /app
+ENTRYPOINT ["dotnet", "/app/PymPix.Api.dll"]
+
+# ---- default: Ubuntu with the external tools --------------------------------
+FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_TAG} AS api
+# libjemalloc2 is installed but only used when LD_PRELOAD points at it (memory experiment).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        webp libavif-bin pngquant gifsicle libjemalloc2 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=tools /opt/tools/ /usr/local/bin/
+COPY --from=build /app /app
+WORKDIR /app
+USER app
+ENTRYPOINT ["dotnet", "/app/PymPix.Api.dll"]

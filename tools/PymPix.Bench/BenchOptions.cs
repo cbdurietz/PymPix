@@ -55,6 +55,26 @@ internal sealed record BenchOptions
     /// <summary>Override the per-frame pixel limit (and lift the dimension limit) for --intake.</summary>
     public long? MaxPixels { get; init; }
 
+    /// <summary>Step 4: subprocess overhead of the external tools.</summary>
+    public bool Overhead { get; init; }
+
+    /// <summary>Step 4: base URL of a running API to load-test.</summary>
+    public string? LoadUrl { get; init; }
+
+    public int Requests { get; init; } = 500;
+
+    public int Concurrency { get; init; } = 8;
+
+    public string? Query { get; init; }
+
+    public string? Accept { get; init; }
+
+    public string? Label { get; init; }
+
+    public int? Warmup { get; init; }
+
+    public int IdleSeconds { get; init; }
+
     public const string Usage = """
         Usage: PymPix.Bench --images <dir> [options]
                PymPix.Bench --summarize <results.csv> [--targets <list>] [--out <dir>]
@@ -84,6 +104,14 @@ internal sealed record BenchOptions
           --max-pixels <n>      Override the per-frame pixel limit for --intake
           (--images may be a single file for --intake: one image per process gives clean memory figures)
           (--width defaults to 1600 in both modes)
+
+        Subprocess overhead and API load (step 4):
+          --overhead            Process start, input-file write, built-in vs external encoders and scorers
+          --load <url>          POST every file under --images to <url>/optimize; latency, throughput, server memory
+          --requests <n>        Measured requests (default 500)      --concurrency <n>  Parallel requests (default 8)
+          --query <qs>          Query string, e.g. "w=1600&fmt=webp" --accept <value>   Accept header to send
+          --label <name>        Row label in load.csv                --warmup <n>       Unmeasured requests first
+          --idle <s>            Wait this long after the run, then read memory again
 
         Analysis:
           PymPix.Bench --analyze <search.csv>[,<search.csv>...] [--sweep <results.csv>] [--out <dir>]
@@ -126,6 +154,15 @@ internal sealed record BenchOptions
                     case "--max-pixels": options = options with { MaxPixels = long.Parse(Next(), CultureInfo.InvariantCulture) }; break;
                     case "--fail-on": options = options with { FailOn = Enum.Parse<NetVips.Enums.FailOn>(Next(), ignoreCase: true) }; break;
                     case "--strategy": options = options with { Strategy = Enum.Parse<PymPix.Core.Intake.DecodeStrategy>(Next(), ignoreCase: true) }; break;
+                    case "--overhead": options = options with { Overhead = true }; break;
+                    case "--load": options = options with { LoadUrl = Next() }; break;
+                    case "--requests": options = options with { Requests = int.Parse(Next(), CultureInfo.InvariantCulture) }; break;
+                    case "--concurrency": options = options with { Concurrency = int.Parse(Next(), CultureInfo.InvariantCulture) }; break;
+                    case "--query": options = options with { Query = Next() }; break;
+                    case "--accept": options = options with { Accept = Next() }; break;
+                    case "--label": options = options with { Label = Next() }; break;
+                    case "--warmup": options = options with { Warmup = int.Parse(Next(), CultureInfo.InvariantCulture) }; break;
+                    case "--idle": options = options with { IdleSeconds = int.Parse(Next(), CultureInfo.InvariantCulture) }; break;
                     case "-h" or "--help": return null;
                     default: throw new ArgumentException($"Unknown option {args[i]}");
                 }

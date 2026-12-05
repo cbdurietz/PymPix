@@ -31,6 +31,9 @@ public static class PeakMemory
     /// <summary>Peak RSS in bytes since the last <see cref="Reset"/>.</summary>
     public static long? Peak() => IsSupported ? ReadKb("VmHWM:") * 1024 : null;
 
+    /// <summary>Current resident memory in bytes.</summary>
+    public static long? Current() => IsSupported ? ReadKb("VmRSS:") * 1024 : null;
+
     private static long? ReadKb(string field)
     {
         foreach (var line in File.ReadLines("/proc/self/status"))

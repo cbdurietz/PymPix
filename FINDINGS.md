@@ -2,6 +2,95 @@
 
 Measured results from the pre-study, newest step first. Each entry states the setup, so numbers can be reproduced with `PymPix.Bench`.
 
+## Step 4: minimal API in Docker
+
+**Answer:**
+- **Subprocess overhead doesn't matter.** Starting a tool costs 1–3 ms. The real cost is writing the input file (32 ms for a 1600 px PNG). Under load, cwebp through the API matches built-in libwebp on throughput.
+- **The scorer itself is the cost in quality search, not the subprocess.** An in-process wrapper would save about 40 ms per DSSIM probe at 1600 px and almost nothing for SSIMULACRA2.
+- **The native libraries behave well in Linux containers,** including Ubuntu chiseled. Two defaults need changing:
+  - glibc's malloc holds on to freed memory, so resident memory roughly doubles.
+  - libvips ignores the container's CPU limit when it picks its thread count.
+
+Setup:
+- `src/PymPix.Api` (ASP.NET Core minimal API) in `Dockerfile.api`.
+- Load from the host with `PymPix.Bench --load`, using `scripts/run-step4-load.ps1`.
+- Overhead measured inside the bench container with `--overhead` on the 8 phone photos.
+- Each load experiment runs a fresh container limited to 4 CPUs and 8 GB.
+- Request: `w=1600&fmt=webp` (q80, effort 6) over 38 mixed files (phone, Kodak, graphics, product); mean output 66 KB.
+- Raw data: `bench-out-step4/`.
+
+**The API:**
+- `POST /optimize` and `GET /img/{path}`. The request path is intake → `thumbnail` with shrink-on-load → format from `Accept` → fixed quality or quality search → the guardrail.
+- One concurrency limiter covers all image work (`MaxJobs` running, `MaxQueue` waiting, 503 beyond that).
+- Responses carry a `Server-Timing` header.
+- `/stats` reports resident memory, the managed heap and libvips' own memory counter. It's how the memory figures below were read.
+
+**Process start and subprocess cost** (in-container medians):
+
+| | 256 px | 800 px | 1600 px |
+| --- | ---: | ---: | ---: |
+| Start a tool that exits at once (true, cjpeg, cwebp, avifenc, dssim) | 0.7–2.8 ms | | |
+| Write the input as PNG (compression 1) | 1.6 | 8.5 | 31.8 |
+| JPEG: libvips / cjpeg | 3.9 / 6.7 | 27 / 31 | 78 / 91 |
+| WebP: libvips / cwebp | 12 / 15 | 90 / 85 | 301 / 284 |
+| AVIF: libvips / avifenc | 67 / 76 | 172 / 282 | 532 / 702 |
+| Score one probe: luma SSIM in-process / DSSIM CLI / SSIMULACRA2 CLI | 15 / 11 / 28 | 22 / 48 / 244 | 43 / 136 / 890 |
+| Part of a CLI probe that is decode + PNG write | 3.4 | 13.9 | 38.9 |
+
+- Process start doesn't grow with the parent's memory (0.74 ms with a 1.5 GB parent), and 8 threads manage about 5,000 starts per second.
+- An external encoder costs the PNG write plus decoding it again in the tool: 3–13 ms for JPEG. cwebp is as fast as libvips. avifenc's extra time is its own (step 1).
+- **For an in-process scorer** (step 2's open question): at 1600 px, a DSSIM probe takes 136 ms, of which about 40 ms is PNG round-tripping. That's about 30% saved. SSIMULACRA2 spends 890 ms computing, and the 40 ms round-trip is about 5%. A native wrapper isn't worth building for speed; choosing DSSIM over SSIMULACRA2 is the 6× lever.
+
+**Throughput against concurrency** (4 CPUs, default settings):
+
+| Clients | Requests/s | p50 / p95 ms | Peak RSS MB |
+| ---: | ---: | --- | ---: |
+| 1 | 5.2 | 128 / 554 | 559 |
+| 2 | 9.8 | 123 / 614 | 782 |
+| 4 | 13.5 | 170 / 838 | 1,159 |
+| 8 | 14.0 | 368 / 1,561 | 1,383 |
+| 16 | 14.1 | 931 / 2,511 | 1,708 |
+
+- Throughput saturates at the CPU count (4). Beyond that, extra parallel jobs only add latency and memory, so `MaxJobs` ≈ CPU count is enough and the rest should queue.
+- The same work through cwebp instead of libvips gives the same throughput: 55 requests/s at 400 px and about 14 at 1600 px for both.
+- The chiseled image gives the same throughput as Ubuntu (14.3 requests/s at 8 clients).
+
+**Memory allocator** (8 clients, 1,500 requests, then 30 s idle):
+
+| Allocator | Requests/s | Peak RSS MB | End of run | After 30 s idle | After GC + `malloc_trim` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| glibc default | 13.2 | 1,868 | 1,565 | 1,423 | 1,043 |
+| glibc, `MALLOC_ARENA_MAX=2` | 14.3 | 924 | 787 | 674 | 121 |
+| jemalloc (`LD_PRELOAD`) | 12.8 | 1,057 | 648 | 300 | 283 |
+
+- **The memory is native, and it isn't a leak.** The managed heap stays at 25–70 MB. libvips' own counter peaks at 360–480 MB and returns to about 0 after every run. The rest is freed memory that glibc keeps in its per-thread arenas (up to 8 per core).
+- With default glibc, resident memory climbs to about 1.7 GB and stays there after the load stops. `MALLOC_ARENA_MAX=2` halves the peak, costs no throughput (slightly faster), and lets `malloc_trim` give back almost everything. jemalloc returns memory by itself when idle (300 MB) but was about 10% slower here.
+- For a memory-limited container, this is the difference between budgeting from the 130 MB per job of step 3 and seeing double that.
+
+**libvips threads** (`VIPS_CONCURRENCY`; the default in a 4-CPU container is 8, because libvips counts host cores and not the cgroup quota):
+
+| Threads per operation | 1 client: requests/s, p50 | 8 clients: requests/s, peak RSS |
+| ---: | --- | --- |
+| 1 | 3.7, 157 ms | 14.5, 1,016 MB |
+| 4 | 5.0, 122 ms | 14.3, 1,116 MB |
+| 8 (default) | 5.2, 128 ms | 14.0, 1,383 MB |
+
+- Threads inside an operation help a single request, but under load the requests already fill the CPUs. One thread per operation gives the best throughput and 25% less memory. .NET does respect the quota (`ProcessorCount` = 4).
+
+**Other results:**
+- **Quality search on the request path:** DSSIM target 0.0025 at 4 clients gives 2.0 requests/s, p50 1.3 s and p95 6.0 s. Fixed quality gives 13.5 requests/s at 170 ms, so the search costs about 7× in throughput. That confirms step 2: search belongs in background workers.
+- **Back-pressure:** with 4 jobs, a queue of 8 and 32 clients, requests beyond the queue get an immediate 503, and memory stays at 780 MB.
+- **A 1 GB memory limit with 16 parallel jobs** wasn't killed. That's only because Docker Desktop allows swap: resident memory peaked just above the limit, at about 1,080 MB. It was 15% slower with a p99 of 4.3 s. With 6 jobs it ran at full speed with a p99 of 2.3 s. Container Apps has no swap, so this would be an out-of-memory kill.
+- **Image size:** `dotnet publish` without `-r linux-x64` ships NetVips.Native for 8 platforms, 140 MB of dead weight. With it, the Ubuntu image with tools is 688 MB and the chiseled image 209 MB. NetVips.Native needs only glibc, so it runs in chiseled. The external tools and scorers don't, because chiseled has no package manager.
+- **Guardrail and privacy:** "return the original if it's smaller" can leak EXIF GPS data, because the original still carries the metadata the pipeline strips. The API only serves the original when it has no EXIF, XMP or IPTC.
+
+**For the corporate service:**
+- Use the built-in encoders in-process. Run CLI tools where they add something (oxipng, scorers), and don't worry about the subprocess cost.
+- Set `MALLOC_ARENA_MAX=2` (or use jemalloc) and `VIPS_CONCURRENCY=1` in the container, with `MaxJobs` about equal to the vCPU count. With 2 arenas, memory measured as about 120 MB of baseline plus about 100–130 MB per running job (924 MB peak with 8 jobs running). Default glibc needs about twice that.
+- Limit image work with an explicit concurrency limiter and queue, and return 503 instead of letting memory decide.
+- Keep quality search off the request path, and drive it with DSSIM.
+- Publish with an explicit runtime identifier. A chiseled image works for an API that uses only libvips; workers that need CLI tools need a full base image.
+
 ## Step 3: edge cases, hardening and limits
 
 **Answer:**
@@ -49,6 +138,7 @@ Setup: `ImageIntake` + `LoaderPolicy` in `PymPix.Core/Intake`, bench `--intake` 
 - Without it, peak memory doesn't scale cleanly with megapixels: 21–29 MB per MP on the 9–16 MP landscape photos, but 5–8 MB per MP on the 67 MP map, with absolute peaks of 235–535 MB. Plan about 0.5–1 GB per concurrent job, and confirm it with a load test.
 - Cap concurrency per instance from that figure, not from CPU count.
 
+## Step 2: quality search and metric comparison
 
 **Answer:**
 - Searching each image for the smallest file that meets a target score saves 7–29% over the lowest fixed quality setting that meets the target on every image.

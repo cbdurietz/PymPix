@@ -39,8 +39,18 @@ if (options.SummarizeCsv is { } csvIn)
     return 0;
 }
 
+if (options.LoadUrl is not null)
+{
+    return await LoadCommand.RunAsync(options);
+}
+
 // No operation cache: every encode should do the full work, so timings are honest.
 Cache.Max = 0;
+
+if (options.Overhead)
+{
+    return await OverheadCommand.RunAsync(options);
+}
 
 if (options.Intake)
 {
