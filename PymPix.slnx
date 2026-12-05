@@ -4,6 +4,7 @@
     <Project Path="src/PymPix.Core/PymPix.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/PymPix.Api.Tests/PymPix.Api.Tests.csproj" />
     <Project Path="tests/PymPix.Core.Tests/PymPix.Core.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

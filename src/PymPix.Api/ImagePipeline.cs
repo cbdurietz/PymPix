@@ -203,13 +203,15 @@ public sealed class ImagePipeline
             }
 
             // 6. Guardrail: never serve something larger than the untouched original,
-            // but only when the original can be served as is.
-            if (bytes.Length >= input.Length && image.Width == intake.Width
+            // but only when the original can be served as is. "Not resized" compares pixel
+            // counts: the decoded image is already autorotated, so width and height may swap.
+            var resized = (long)image.Width * image.Height != (long)intake.Width * intake.Height;
+            if (bytes.Length >= input.Length && !resized
                 && CanServeOriginal(input, intake.Format, format, request.AutoFormat, accept))
             {
                 timings.Add(("guardrail", Lap()));
                 return new PipelineOutput(input, ContentType(intake.Format), encoder.Name, quality, score, encodes, "larger",
-                    intake.Width, intake.Height, timings);
+                    image.Width, image.Height, timings);
             }
 
             return new PipelineOutput(bytes, ContentType(format), encoder.Name, quality, score, encodes, null,
@@ -286,6 +288,8 @@ public sealed class ImagePipeline
     /// <summary>
     /// The original may only stand in when the client can take its format and it carries no
     /// metadata: serving it would otherwise leak EXIF (GPS) that the pipeline strips.
+    /// One exception: a JPEG whose EXIF holds only the orientation tag, as stored originals
+    /// keep it when jpegtran can't rotate losslessly. Browsers apply that tag themselves.
     /// </summary>
     private static bool CanServeOriginal(byte[] input, InputFormat inputFormat, OutputFormat chosen, bool auto, string? accept)
     {
@@ -305,7 +309,14 @@ public sealed class ImagePipeline
         }
 
         using var header = Image.NewFromBuffer(input, access: Enums.Access.Sequential);
-        return !header.GetFields().Any(f => f is "exif-data" or "xmp-data" or "iptc-data");
+        var fields = header.GetFields();
+        if (fields.Any(f => f is "xmp-data" or "iptc-data"))
+        {
+            return false;
+        }
+
+        return !fields.Contains("exif-data")
+            || (inputFormat == InputFormat.Jpeg && OrientationExif.IsOrientationOnly((byte[])header.Get("exif-data")));
     }
 
     private static string ContentType(OutputFormat format) => format switch

@@ -38,6 +38,60 @@ public static class OrientationExif
         return output;
     }
 
+    /// <summary>
+    /// True when an EXIF block (as libvips' "exif-data": "Exif\0\0" + TIFF structure) holds nothing
+    /// but IFD0 Orientation: one IFD0 entry, no further IFDs, no thumbnail. Either byte order.
+    /// Anything else, including blocks this can't parse, counts as "may carry personal data".
+    /// </summary>
+    public static bool IsOrientationOnly(ReadOnlySpan<byte> exif)
+    {
+        if (exif.StartsWith("Exif\0\0"u8))
+        {
+            exif = exif[6..];
+        }
+
+        if (exif.Length < 8)
+        {
+            return false;
+        }
+
+        bool bigEndian;
+        if (exif.StartsWith("MM"u8))
+        {
+            bigEndian = true;
+        }
+        else if (exif.StartsWith("II"u8))
+        {
+            bigEndian = false;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (U16(exif, 2, bigEndian) != 42)
+        {
+            return false;
+        }
+
+        var ifd0 = U32(exif, 4, bigEndian);
+        if (ifd0 < 8 || ifd0 > exif.Length - 18)   // count + one entry + next-IFD offset
+        {
+            return false;
+        }
+
+        var at = (int)ifd0;
+        return U16(exif, at, bigEndian) == 1                // exactly one entry
+            && U16(exif, at + 2, bigEndian) == 0x0112       // Orientation
+            && U32(exif, at + 14, bigEndian) == 0;          // no IFD1 (thumbnail)
+    }
+
+    private static ushort U16(ReadOnlySpan<byte> s, int at, bool bigEndian) =>
+        bigEndian ? BinaryPrimitives.ReadUInt16BigEndian(s[at..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[at..]);
+
+    private static uint U32(ReadOnlySpan<byte> s, int at, bool bigEndian) =>
+        bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(s[at..]) : BinaryPrimitives.ReadUInt32LittleEndian(s[at..]);
+
     private static void WriteSegment(Span<byte> s, ushort orientation)
     {
         s[0] = 0xFF;
