@@ -26,9 +26,10 @@ internal static class StripCommand
 
     /// <summary>
     /// The fallback when lossless rotation isn't possible: strip everything without rotating,
-    /// then write back an EXIF block holding only the orientation, with exiftool.
+    /// then write back an EXIF block holding only the orientation (<see cref="OrientationExif"/>).
+    /// exiftool, when installed, only reads the result back as an independent check.
     /// </summary>
-    private static string OrientationOnly(Tool jpegtran, string exiftool, byte[] data, int orientation, byte[]? iccData,
+    private static string OrientationOnly(Tool jpegtran, string? exiftool, byte[] data, int orientation, byte[]? iccData,
         Image reference, string scratch, string? exportDir, string name)
     {
         var input = Path.Combine(scratch, "fb-in.jpg");
@@ -45,23 +46,23 @@ internal static class StripCommand
             return $"{jpegtranMs:0.0},,,,,,,,,,,jpegtran: {Clean(strip.StdErr)}";
         }
 
-        File.Copy(stripped, tagged, overwrite: true);
         sw.Restart();
-        var tag = ProcessRunner.Run(exiftool, ["-q", "-n", "-overwrite_original", $"-Orientation={orientation}", tagged], TimeSpan.FromSeconds(60));
-        var exiftoolMs = sw.Elapsed.TotalMilliseconds;
-        if (tag.ExitCode != 0)
+        var strippedBytes = File.ReadAllBytes(stripped);
+        var taggedBytes = OrientationExif.Insert(strippedBytes, orientation);
+        var writeMs = sw.Elapsed.TotalMilliseconds;
+        File.WriteAllBytes(tagged, taggedBytes);
+
+        // What another EXIF reader sees, except file-level, JFIF, ICC and computed tags.
+        var tags = "";
+        if (exiftool is not null)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"{jpegtranMs:0.0},{exiftoolMs:0.0},,,,,,,,,,exiftool: {Clean(tag.StdErr)}");
+            var list = ProcessRunner.Run(exiftool, ["-a", "-G1", "-s", "-n", "-q", "-validate", "-warning", tagged], TimeSpan.FromSeconds(60));
+            tags = string.Join(" ", list.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(l => l.StartsWith('[') && (!l.StartsWith("[ExifTool]") || l.Contains("Validate") || l.Contains("Warning")) && !l.StartsWith("[System]") && !l.StartsWith("[File]")
+                    && !l.StartsWith("[JFIF]") && !l.StartsWith("[Composite]") && !l.StartsWith("[ICC") && !l.StartsWith("[Adobe]"))
+                .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"\s+:\s+", "=").Replace(" ", "")));
         }
-
-        // Everything exiftool wrote, except file-level, JFIF, ICC and computed tags.
-        var list = ProcessRunner.Run(exiftool, ["-a", "-G1", "-s", "-n", "-q", tagged], TimeSpan.FromSeconds(60));
-        var tags = string.Join(" ", list.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(l => l.StartsWith('[') && !l.StartsWith("[ExifTool]") && !l.StartsWith("[System]") && !l.StartsWith("[File]")
-                && !l.StartsWith("[JFIF]") && !l.StartsWith("[Composite]") && !l.StartsWith("[ICC") && !l.StartsWith("[Adobe]"))
-            .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"\s+:\s+", "=").Replace(" ", "")));
-
-        var bytesAdded = new FileInfo(tagged).Length - new FileInfo(stripped).Length;
+        var bytesAdded = taggedBytes.Length - strippedBytes.Length;
         try
         {
             using var image = Image.NewFromFile(tagged);
@@ -81,11 +82,11 @@ internal static class StripCommand
             }
 
             return string.Create(CultureInfo.InvariantCulture,
-                $"{jpegtranMs:0.0},{exiftoolMs:0.0},{bytesAdded},{read},{exif},{fields.Contains("xmp-data")},{fields.Contains("iptc-data")},{iccKept},{diff},{tags.Replace(',', ';')},");
+                $"{jpegtranMs:0.0},{writeMs:0.000},{bytesAdded},{read},{exif},{fields.Contains("xmp-data")},{fields.Contains("iptc-data")},{iccKept},{diff},{tags.Replace(',', ';')},");
         }
         catch (VipsException ex)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"{jpegtranMs:0.0},{exiftoolMs:0.0},{bytesAdded},,,,,,,,{tags.Replace(',', ';')},{Clean(ex.Message)}");
+            return string.Create(CultureInfo.InvariantCulture, $"{jpegtranMs:0.0},{writeMs:0.000},{bytesAdded},,,,,,,,{tags.Replace(',', ';')},{Clean(ex.Message)}");
         }
     }
 
@@ -147,7 +148,7 @@ internal static class StripCommand
         var fallbackTool = tools.FirstOrDefault(t => t.Name == "turbo") ?? tools[0];
         var fallbackDir = Path.Combine(options.OutDir, "fallback");
         Directory.CreateDirectory(fallbackDir);
-        var fallbackCsv = new StringBuilder("file,width,height,orientation,subsample,jpegtran_ms,exiftool_ms,bytes_added,orientation_read,exif_bytes,xmp,iptc,icc_kept,max_diff,pct_diff,tags,error\n");
+        var fallbackCsv = new StringBuilder("file,width,height,orientation,subsample,jpegtran_ms,exif_write_ms,bytes_added,orientation_read,exif_bytes,xmp,iptc,icc_kept,max_diff,pct_diff,tags,error\n");
         var csv = new StringBuilder("file,width,height,orientation,subsample,interpretation,progressive,in_bytes,exif_bytes,xmp,iptc,icc_bytes," +
             "tool,mode,ms,out_bytes,meta_gone,orientation_gone,icc_kept,out_width,out_height,max_diff,pct_diff,roundtrip,error," +
             "reencode_q90_bytes,reencode_q90_s2,reencode_q95_bytes,reencode_q95_s2\n");
@@ -214,7 +215,7 @@ internal static class StripCommand
                 csv.AppendLine(info + "," + RunTool(tool, data, orientation, iccData, reference, scratch) + "," + reencode);
             }
 
-            if (exiftool is not null && reference is not null && orientation != 1)
+            if (reference is not null && orientation != 1)
             {
                 var export = name.StartsWith("synthetic/", StringComparison.Ordinal) || name.StartsWith("phone/", StringComparison.Ordinal);
                 fallbackCsv.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{name},{width},{height},{orientation},{subsample},")
