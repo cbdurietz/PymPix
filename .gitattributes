@@ -1,0 +1,5 @@
+# Normalise line endings in the repository (LF) whatever each machine's core.autocrlf says.
+# Working copies get CRLF on Windows, except files that run inside Linux containers.
+* text=auto
+Dockerfile* text eol=lf
+deploy/** text eol=lf
