@@ -38,7 +38,7 @@ curl.exe -o out.jpg --data-binary "@photo.jpg" "http://localhost:8080/optimize?w
 
 You can also open http://localhost:8080/img/kodak/kodim01.png?w=600 in a browser. See [docs/api.md](docs/api.md) for every option.
 
-Without Docker: `dotnet run --project src/PymPix.Api` (or F5 in Visual Studio) serves `images/` on http://localhost:5080, with libvips' built-in encoders only.
+Without Docker: `dotnet run --project src/PymPix.Api` (or F5 in Visual Studio) serves `images/` on http://localhost:5080, with libvips' built-in encoders only. In the curl examples, replace 8080 with 5080. Running the built exe directly gives port 5000 instead; see [Which port?](docs/api.md#start-it) for all the ways to start it.
 
 ## Layout
 

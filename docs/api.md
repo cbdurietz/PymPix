@@ -35,6 +35,17 @@ The API listens on http://localhost:8080 and serves the files under `images/` at
 
 **With Blob storage, an output cache and a CDN stand-in:** see [Local stack](#local-stack-blob-storage-and-an-edge-cache).
 
+**Which port?** It depends on how the API is started:
+
+| Started with | URL | Set by |
+| --- | --- | --- |
+| `dotnet run --project src/PymPix.Api`, F5 in Visual Studio, `dotnet watch` | http://localhost:5080 | `src/PymPix.Api/Properties/launchSettings.json` |
+| `docker run -p 8080:8080 pympix-api` (or `pympix-api-chiseled`) | http://localhost:8080 | The container listens on 8080 (`ASPNETCORE_HTTP_PORTS` in the .NET base image); `-p <host>:8080` picks the host port |
+| `docker compose -f deploy/local/docker-compose.yml up` | http://localhost:8090 (8091 without collapsing) | `deploy/local/docker-compose.yml` |
+| The built `PymPix.Api.exe`, or `dotnet PymPix.Api.dll` | http://localhost:5000 | ASP.NET Core's default: `launchSettings.json` is only read by `dotnet run` and Visual Studio. This also runs in Production mode with no `SourceDir`, so `/img` returns 404 |
+
+To choose another port, pass `--urls http://localhost:5123` to `dotnet run` or the exe, or map another host port in Docker: `-p 9000:8080`. The examples below use 8080; change the port to match how you started it. The app logs the port it uses at startup: "Now listening on: ...".
+
 Check that it's up:
 
 ```powershell
